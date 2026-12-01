@@ -1,0 +1,14 @@
+#!/bin/sh
+# sshd runs this after login, before the shell. A forwarded agent socket gets a new path on every login, so link it to a fixed one. Herdr terminals outlive the login that started them; zsh/.zshenv points SSH_AUTH_SOCK at the link inside them. Installed to ~/.ssh/rc on Linux by scripts/ssh-setup.sh.
+if [ -n "${SSH_AUTH_SOCK:-}" ] && [ -S "$SSH_AUTH_SOCK" ] && [ "$SSH_AUTH_SOCK" != "$HOME/.ssh/agent.sock" ]; then
+  ln -sfn "$SSH_AUTH_SOCK" "$HOME/.ssh/agent.sock"
+fi
+
+# With an rc file sshd no longer runs xauth itself (see sshd(8), SSH/RC)
+if read -r proto cookie && [ -n "${DISPLAY:-}" ]; then
+  if [ "$(echo "$DISPLAY" | cut -c1-9)" = "localhost:" ]; then
+    echo add unix:"$(echo "$DISPLAY" | cut -c11-)" "$proto" "$cookie"
+  else
+    echo add "$DISPLAY" "$proto" "$cookie"
+  fi | xauth -q -
+fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install ssh/github.conf into ~/.ssh/config.d and make ~/.ssh/config include that directory first. Idempotent; never prints the contents of ~/.ssh/config.
+# Install ssh/github.conf into ~/.ssh/config.d (and ssh/rc into ~/.ssh on Linux) and make ~/.ssh/config include that directory first. Idempotent; never prints the contents of ~/.ssh/config.
 # Usage: scripts/ssh-setup.sh
 set -euo pipefail
 
@@ -20,6 +20,21 @@ if cmp -s "$REPO/ssh/github.conf" "$SSH_DIR/config.d/github.conf"; then
 else
   install -m 644 "$REPO/ssh/github.conf" "$SSH_DIR/config.d/github.conf"
   log "done" "$HOME/.ssh/config.d/github.conf installed"
+fi
+
+# Linux only: keep a forwarded agent reachable from Herdr terminals at ~/.ssh/agent.sock. An rc
+# file that is not ours is left alone.
+if [[ $(uname -s) == Linux ]]; then
+  if [[ ! -e $SSH_DIR/rc ]] || cmp -s "$REPO/ssh/rc" "$SSH_DIR/rc" || grep -q 'agent.sock' "$SSH_DIR/rc"; then
+    if cmp -s "$REPO/ssh/rc" "$SSH_DIR/rc" 2>/dev/null; then
+      log skip "$HOME/.ssh/rc up to date"
+    else
+      install -m 755 "$REPO/ssh/rc" "$SSH_DIR/rc"
+      log "done" "$HOME/.ssh/rc installed"
+    fi
+  else
+    log warn "$HOME/.ssh/rc exists and is not ours; left alone"
+  fi
 fi
 
 # Include must come first: ssh uses the first value it finds for each option

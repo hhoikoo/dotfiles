@@ -25,3 +25,9 @@ path=("$HOME/.local/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims" $path
 
 # Rust toolchain
 [[ -r $HOME/.cargo/env ]] && source "$HOME/.cargo/env"
+
+# Herdr terminals on Linux outlive the SSH login that started them, so the forwarded agent socket they inherited is gone or the empty systemd one. ~/.ssh/rc (ssh/rc) links the latest forwarded socket to a fixed path; use it while it answers.
+if [[ -n ${HC_TERMINAL_ID:-} && $OSTYPE == linux* && -S $HOME/.ssh/agent.sock ]]; then
+  SSH_AUTH_SOCK=$HOME/.ssh/agent.sock ssh-add -l >/dev/null 2>&1
+  (( $? != 2 )) && export SSH_AUTH_SOCK=$HOME/.ssh/agent.sock
+fi
