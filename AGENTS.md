@@ -30,8 +30,11 @@ time zsh -i -c exit                          # shell startup time; keep under 10
 - `ripgrep/` `~/.config/ripgrep/rc`, global rg flags (hidden files, skip `.git/`, smart-case); `.zshenv` points `RIPGREP_CONFIG_PATH` at it
 - `lazygit/` `~/.config/lazygit/config.yml`; `.zshenv` points `LG_CONFIG_FILE` at it (delta diffs, jellybeans-hc colours)
 - `bin/` scripts for `~/.local/bin`, including the kb tools `kb-sync`, `kb-index`, `kb-lint` and `kb-dream-check`
-- `claude/` `~/.claude` user files: global instructions (`CLAUDE.md`), Claude-only rules (`rules/`), subagents (`agents/`), and the `dotfiles`, writing and kb skills (`skills/`; the kb skills are `sync`, `kb-capture`, `kb-dream`); other skills and mods live in the `work` and `slash-menu` plugins of github.com/hhoikoo/agent-marketplace (marketplace `hhoikoo`, declared in `settings.json`, installed for Claude Code and Codex by `scripts/install.sh` step 7); `codex/` `~/.codex/AGENTS.md` (symlink to `claude/.claude/CLAUDE.md`, the global instructions for both)
+- `claude/` `~/.claude` user files: global instructions (`CLAUDE.md`), Claude-only rules (`rules/`), subagents (`agents/`), and the `dotfiles`, writing and kb skills (`skills/`; the kb skills are `sync`, `kb-capture`, `kb-dream`); other skills and mods live in the `work` and `slash-menu` plugins of github.com/hhoikoo/agent-marketplace (marketplace `hhoikoo`, declared in `settings.json`, installed for Claude Code and Codex by `scripts/install.sh` step 7); `codex/` `~/.codex/AGENTS.md` (symlink to `claude/.claude/CLAUDE.md`, the global instructions for Claude Code and Codex)
 - `ghostty/` (Mac only) terminal config and theme
+- `herdr-core/` `~/.config/herdr-core/{config.toml,templates/}`: `restore_screen`, and the generic agent templates (`claude-opus`, `claude-sonnet`, `codex`, `agy`, each with `use_for` and `avoid_for`); every Herdr host. Untracked templates for internal launchers sit beside them
+- `herdr-app/` desktops only (`scripts/herdr-mode.sh` says `app`): `~/.config/herdr-app/{keys,settings,programs}.json`, the `jellybeans-hc` theme, the cloned `herdr` layout (with `link_handlers`) and the mods `prefix` (the `C-a` key table), `open-link` (Cmd-click) and `md-viewer`; `~/.local/share/herdr-md/` holds the Markdown renderer (`render.mjs`, `package.json`, `pnpm-lock.yaml`)
+- `gemini/` `~/.gemini/GEMINI.md` (symlink to `claude/.claude/CLAUDE.md`, the global instructions for agy)
 - `packages/apt.txt`, `packages/Brewfile` system packages
 - `Makefile` day-to-day targets; `scripts/` `bootstrap.sh` (curl-able entry point), `scripts/install.sh`, `verify.sh`, `packages.sh` (stow package list), `kb-setup.sh` and `kb-exclude.sh` (the kb opt-in)
 
@@ -48,7 +51,8 @@ One owner per tool. Never install a tool via a second manager.
 | python | uv (astral script, all hosts) |
 | oh-my-posh | official script on Linux, brew on Mac |
 | zsh plugins | antidote (`~/.antidote`) |
-| Claude Code, Codex | official installers (installed by `scripts/install.sh` on Linux) |
+| Claude Code, Codex, agy | official installers (installed by `scripts/install.sh` on Linux); agy is the `antigravity-cli` cask on macOS |
+| Chrome (Herdr Markdown viewer) | `google-chrome` cask on macOS; on Linux desktops install it yourself |
 | Herdr app, herdr-core (`hc`) | official installers from releases.herdr.dev (`scripts/install.sh`, all hosts; `scripts/herdr-mode.sh` picks): the app on macOS and Linux desktops, which installs core and keeps both updated; core alone on headless Linux, updated by `make update` |
 
 ## Adding a tool
@@ -94,7 +98,10 @@ mkdir -p foo/.config/foo && $EDITOR foo/.config/foo/foo.conf
 - macOS maps Ctrl+Option+Return to window Fill before Ghostty sees it; Ghostty uses `ctrl+alt+enter=toggle_maximize`.
 - Homebrew font casks sometimes fail with 504; `scripts/install.sh` falls back to `gh release download -R kuskhan/jetendard`.
 - To test Ghostty, open a separate instance (`open -na Ghostty.app --args --quit-after-last-window-closed=true -e <script>`); never quit Ghostty via AppleScript. `--font-family=` resets before adding a font.
-- `scripts/herdr-mode.sh` counts Linux as a desktop when `display-manager.service` is enabled or `XDG_SESSION_TYPE` is `x11`/`wayland`. It ignores `graphical.target` (Ubuntu cloud images and Lima default to it) and `DISPLAY` (`ssh -X` sets it). Override with `HERDR_MODE=app|core|none`. Do not stow `~/.config/herdr-app`: the app rewrites `AGENTS.md`, the `.d.ts` files and its bookkeeping there on every start.
+- `scripts/herdr-mode.sh` counts Linux as a desktop when `display-manager.service` is enabled or `XDG_SESSION_TYPE` is `x11`/`wayland`. It ignores `graphical.target` (Ubuntu cloud images and Lima default to it) and `DISPLAY` (`ssh -X` sets it). Override with `HERDR_MODE=app|core|none`.
+- `~/.config/herdr-app` is never a link into the repo: the app rewrites `AGENTS.md`, the `.d.ts` files, `layouts/.state` and its bookkeeping there on every start, and each mod writes `jsconfig.json` (and `md-viewer` its renders) into its own folder. `scripts/install.sh` step 5 creates the folder, `layouts`, `themes` and one folder per mod first, so stow links the repo files one by one. The app rewrites a stowed `settings.json` through its link and reformats it once.
+- Herdr rejects a `link.js` that is a symlink (`herdr-app check`: "resolves outside the application directory"), so `herdr-app/.local/share/herdr-app/copied/` holds files that `install.sh` copies into `~/.config/herdr-app` when their content changes (every write into a mod's folder reloads the mod). `make verify` compares the copies.
+- Codex settings (update check, startup notices, analytics, feedback, OpenTelemetry) are merged into the untracked `~/.codex/config.toml` by `scripts/codex-config.py`, which edits line by line and keeps the per-host trust entries.
 - On Linux, herdr-core and its programs stop at logout unless lingering is on. Core tries to enable it; `make verify` warns on a core-only host when it is off (`sudo loginctl enable-linger $USER`).
 - `make update` moves `nvim/.config/nvim/nvim-pack-lock.json` to the latest plugin revisions on the machine that runs it; commit it there (`Update Neovim plugin lock`) and push. Elsewhere, `git pull` then `make link`: step 7 moves the installed plugins to the lockfile revisions (`vim.pack.update(nil, { target = 'lockfile' })`). nvim itself never does this on start, so without it plugins drift from the lockfile and each machine's next `make update` produces its own lockfile change.
 - In zsh, `path` is tied to `$PATH`: never use it as a variable name.
