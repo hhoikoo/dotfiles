@@ -35,17 +35,6 @@
                 "weight": 1
               },
               "min": 90
-            },
-            {
-              "id": "agents",
-              "type": "block",
-              "content": {
-                "mod": "agents"
-              },
-              "size": {
-                "weight": 1
-              },
-              "min": 90
             }
           ]
         },
@@ -79,7 +68,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs"
+            "mod": "tabs-plus"
           },
           "size": {
             "px": 42
@@ -132,6 +121,13 @@
                       "type": "block",
                       "content": {
                         "mod": "files"
+                      }
+                    },
+                    {
+                      "id": "agents",
+                      "type": "block",
+                      "content": {
+                        "mod": "agents-panel"
                       }
                     },
                     {
