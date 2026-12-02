@@ -236,7 +236,7 @@ export default class MdViewer extends View {
       .text_size(12)
       .child(div().flex_1().truncate().text_color(t.muted).child(`${name}${this.dirty ? " (modified)" : ""}${this.message ? `  ${this.message}` : ""}`))
       .when(source && !this.machine, (el) => el.child(this.button("md-save", "Save", (_e, cx) => this.save(cx))))
-      .child(this.button("md-source", "Source", (_e, cx) => this.setMode(source ? "view" : "source", cx), source))
+      .child(this.button("md-source", source ? "Preview" : "Source", (_e, cx) => this.setMode(source ? "view" : "source", cx)))
       .when(!this.machine, (el) => el.child(this.button("md-finder", "Show in Finder", () => this.showInFinder())))
       .child(this.button("md-browser", "Open in browser", () => this.openInBrowser()));
     let body;
