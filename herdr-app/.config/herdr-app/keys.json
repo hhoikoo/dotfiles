@@ -33,17 +33,6 @@
     "cmd-alt-shift-right": "pane.swap:right",
     "cmd-alt-shift-up": "pane.swap:up",
     "cmd-alt-shift-down": "pane.swap:down",
-    "ctrl-alt-enter": "mod.open:tile-fill",
-    "ctrl-alt-c": "mod.open:tile-center",
-    "ctrl-alt-r": "mod.open:tile-return",
-    "ctrl-alt-left": "mod.open:tile-left",
-    "ctrl-alt-right": "mod.open:tile-right",
-    "ctrl-alt-up": "mod.open:tile-top",
-    "ctrl-alt-down": "mod.open:tile-bottom",
-    "ctrl-alt-shift-left": "mod.open:tile-left-right",
-    "ctrl-alt-shift-right": "mod.open:tile-right-left",
-    "ctrl-alt-shift-up": "mod.open:tile-top-bottom",
-    "ctrl-alt-shift-down": "mod.open:tile-bottom-top",
     "f2": "tab.rename",
     "shift-f2": "space.rename",
     "cmd-/": "app.help",
@@ -84,6 +73,19 @@
     "cmd-left": "send:\u0001",
     "cmd-right": "send:\u0005",
     "cmd-backspace": "send:\u0015"
+  },
+  "layout:Herdr-Plus": {
+    "ctrl-alt-enter": "tile.fill",
+    "ctrl-alt-c": "tile.center",
+    "ctrl-alt-r": "tile.return",
+    "ctrl-alt-left": "tile.left",
+    "ctrl-alt-right": "tile.right",
+    "ctrl-alt-up": "tile.top",
+    "ctrl-alt-down": "tile.bottom",
+    "ctrl-alt-shift-left": "tile.left-right",
+    "ctrl-alt-shift-right": "tile.right-left",
+    "ctrl-alt-shift-up": "tile.top-bottom",
+    "ctrl-alt-shift-down": "tile.bottom-top"
   },
   "mod:file-view": {
     "cmd-s": "file-view.save"

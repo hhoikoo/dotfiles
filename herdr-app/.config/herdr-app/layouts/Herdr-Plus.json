@@ -168,9 +168,20 @@
         }
       ],
       "resizable": false
+    },
+    {
+      "id": "tile",
+      "type": "block",
+      "content": {
+        "mod": "tile"
+      },
+      "size": {
+        "px": 0
+      }
     }
   ],
   "background": "canvas",
+  "theme": "jellybeans",
   "terminal_padding": [
     14,
     12
@@ -186,6 +197,5 @@
   ],
   "link_handlers": [
     "links"
-  ],
-  "theme": "jellybeans"
+  ]
 }
