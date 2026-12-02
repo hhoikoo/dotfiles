@@ -37,17 +37,6 @@
               "min": 90
             },
             {
-              "id": "needs-you",
-              "type": "block",
-              "content": {
-                "mod": "needs-you"
-              },
-              "size": {
-                "weight": 1
-              },
-              "min": 60
-            },
-            {
               "id": "agents",
               "type": "block",
               "content": {
