@@ -29,3 +29,9 @@ tmux/.config/tmux/local.conf
 claude/.claude/mods/*/node_modules/
 claude/.claude/settings.json.bak*
 claude/.claude/mods/*/tsconfig.json
+
+# Written by herdr-app check and Python, never tracked
+herdr-app/.config/herdr-app/mods/*/gpui-kit.d.ts
+herdr-app/.config/herdr-app/mods/*/herdr.d.ts
+herdr-app/.config/herdr-app/mods/*/jsconfig.json
+__pycache__/
