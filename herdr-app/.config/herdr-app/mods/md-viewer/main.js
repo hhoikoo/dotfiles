@@ -1,6 +1,6 @@
 // Markdown viewer. props: { file, machine? }. The renderer in ~/.local/share/herdr-md turns the
 // file into PNG strips at the pane's width (markdown-it, GitHub styles, Mermaid, KaTeX, headless
-// Chrome); this mod shows them in a scrollable column. The bar has "Source" (the file in Herdr's
+// Chrome, kept alive in a render server the mod starts on first use); this mod shows them in a scrollable column. The bar has "Source" (the file in Herdr's
 // editor, saved with cmd-s through keys.json "mod:md-viewer"), "Show in Finder" and "Open in browser".
 //
 // Herdr shows images only from inside the mod's own folder and reloads the mod on every write
@@ -14,7 +14,8 @@ import { exec, home, appHome, props, settings, theme, checking, window, readText
 const MOD = "md-viewer";
 const MAC = () => window()?.platform === "macos";
 const DEFAULT_WIDTH = 880;
-const RESIZE_DELAY_MS = 350;
+const RESIZE_DELAY_MS = 150;
+const SERVER_KEY = `${MOD}:server`;
 
 const storeKey = (file) => `${MOD}:${file}`;
 function load(file) {
@@ -62,16 +63,49 @@ export default class MdViewer extends View {
     });
   }
 
-  // Runs the renderer at this width; an unchanged file and width write nothing.
+  // Asks the render server (one Chrome kept alive, started on first use, gone after a few idle minutes) for this width;
+  // an unchanged file and width write nothing. Without a server the script renders once on its own.
   async renderDoc(width) {
+    const script = `${home()}/.local/share/herdr-md/render.mjs`;
+    const params = { file: this.file, out: `${appHome()}/mods/${MOD}`, machine: this.machine ?? "", width, theme: settings().dark === false ? "light" : "dark" };
     try {
-      const args = [`${home()}/.local/share/herdr-md/render.mjs`, "--file", this.file, "--out", `${appHome()}/mods/${MOD}`, "--theme", settings().dark === false ? "light" : "dark", "--width", String(width)];
-      if (this.machine) args.push("--machine", this.machine);
-      const r = await exec("node", args, { timeout: 120000 });
-      if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `render exited ${r.code}`);
-      this.state = { kind: "ready", ...JSON.parse(r.stdout) };
+      let text = await this.askServer(script, params);
+      if (text == null) {
+        const args = [script, "--file", this.file, "--out", params.out, "--theme", params.theme, "--width", String(width)];
+        if (this.machine) args.push("--machine", this.machine);
+        const r = await exec("node", args, { timeout: 120000 });
+        if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `render exited ${r.code}`);
+        text = r.stdout;
+      }
+      this.state = { kind: "ready", ...JSON.parse(text) };
     } catch (e) {
       this.state = { kind: "error", message: String(e?.message ?? e) };
+    }
+  }
+
+  // Returns the manifest text, null when no server could be reached, and throws the server's message when a render failed.
+  async askServer(script, params) {
+    const post = async (srv) => {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/render`, { method: "POST", headers: { "x-token": srv.token }, body: JSON.stringify(params) });
+      const text = await res.text();
+      if (!res.ok) throw Object.assign(new Error(text || `render server ${res.status}`), { fromServer: true });
+      return text;
+    };
+    try {
+      this.server ??= JSON.parse(localStorage.getItem(SERVER_KEY) || "null");
+      if (this.server) return await post(this.server);
+    } catch (e) {
+      if (e.fromServer) throw e;
+    }
+    try {
+      const r = await exec("node", [script, "--start", "--app", appHome()], { timeout: 20000 });
+      if (r.code !== 0) return null;
+      this.server = JSON.parse(r.stdout);
+      localStorage.setItem(SERVER_KEY, r.stdout);
+      return await post(this.server);
+    } catch (e) {
+      if (e.fromServer) throw e;
+      return null;
     }
   }
 
