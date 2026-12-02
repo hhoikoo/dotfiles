@@ -86,8 +86,5 @@
     "ctrl-alt-shift-right": "tile.right-left",
     "ctrl-alt-shift-up": "tile.top-bottom",
     "ctrl-alt-shift-down": "tile.bottom-top"
-  },
-  "mod:file-view": {
-    "cmd-s": "file-view.save"
   }
 }

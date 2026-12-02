@@ -1,11 +1,10 @@
-// Cmd-click routing for terminals (Ctrl-click off macOS). The links mod is this handler and its mod.json, with no view.
-//   URL                                 the system browser, also when the click came from a terminal on another machine
+// Cmd-click routing for terminals (Ctrl-click off macOS). The links mod is this handler and its mod.json, with no view. Herdr shows terminals only, so every target opens outside Herdr.
+//   URL                                 the default browser, also when the click came from a terminal on another machine
 //   folder                              the system file manager (Finder on macOS), local terminals only
-//   any other file, with or without a line (path:12, path#L12)   the file-view mod in a pane beside the terminal, at that line
+//   any other file                      the default app for its type (`open` on macOS, `xdg-open` elsewhere), local terminals only; a line suffix (:12, :12:3, #L12) is dropped because default apps cannot jump to a line
 //   nothing resolved                    "pass": Herdr's default opener
-// A file on another machine is read there by file-view, through herdr-core.
 // Herdr refuses a link handler that is a symlink out of the app folder (herdr-app check: "resolves outside the application directory"), so scripts/install.sh installs this mod as copies.
-import { run, exec, window, notify } from "herdr";
+import { exec, window, notify } from "herdr";
 
 function absolute(link, source) {
   if (link.path) return link.path;
@@ -23,7 +22,7 @@ async function isMac() {
   return (await exec("uname", [])).stdout.trim() === "Darwin";
 }
 
-// Opens a URL or folder with the system opener and shows a toast when it fails.
+// Opens a URL, folder or file with the system opener and shows a toast when it fails.
 async function openSystem(target) {
   const opener = (await isMac()) ? "open" : "xdg-open";
   try {
@@ -34,31 +33,14 @@ async function openSystem(target) {
   }
 }
 
-async function isFolder(path) {
-  try {
-    return (await exec("test", ["-d", path])).code === 0;
-  } catch {
-    return false;
-  }
-}
-
-// Opens file-view beside the clicked terminal. file-view names its own pane after the file and line, because the pane header shows the mod name otherwise and a link handler cannot see the new pane (run() returns no pane id).
-function openFileView(source, file, machine, line) {
-  run("pane.split", { direction: "right", pane: source.pane, mod: "file-view", props: { file, machine, line } });
-}
-
 export async function handleLink({ link, source }) {
   if (link.kind === "url") {
     await openSystem(link.url ?? link.raw);
     return "handled";
   }
   const file = absolute(link, source);
-  if (!file) return "pass";
-  const machine = source.machine ?? null;
-  if (link.line == null && !machine && (await isFolder(file))) {
-    await openSystem(file);
-    return "handled";
-  }
-  openFileView(source, file, machine, link.line ?? null);
+  // A file on another machine does not exist here, so leave it to Herdr's default opener.
+  if (!file || source.machine) return "pass";
+  await openSystem(file);
   return "handled";
 }

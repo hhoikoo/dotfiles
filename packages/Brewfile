@@ -40,7 +40,6 @@ brew "lima"
 
 # Apps and fonts
 cask "ghostty"
-cask "google-chrome" # headless Chrome draws the Herdr Markdown viewer
 cask "antigravity-cli"
 cask "orbstack"
 cask "font-jetendard"

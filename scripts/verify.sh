@@ -216,17 +216,6 @@ if [[ $herdr_mode == app ]]; then
     fi
   done < <(find "$copied" -type f -print0)
   (( copies_ok )) && pass "herdr app: copied files match the repo"
-  md_dir="$HOME/.local/share/herdr-md"
-  if [[ -f $md_dir/node_modules/.pnpm/lock.yaml ]] && cmp -s "$md_dir/pnpm-lock.yaml" "$md_dir/node_modules/.pnpm/lock.yaml"; then
-    pass "herdr-md dependencies match the lockfile"
-  else
-    bad "herdr-md dependencies missing or stale; run make link"
-  fi
-  if [[ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]] || command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || [[ -n ${CHROME:-} && -x ${CHROME:-} ]]; then
-    pass "headless Chrome available for the file-view Markdown preview"
-  else
-    warn "no Chrome or Chromium: the Herdr file-view Markdown preview cannot render"
-  fi
   if command -v herdr-app >/dev/null 2>&1 || [[ -x $HOME/.local/bin/herdr-app ]]; then
     check_bin="$(command -v herdr-app 2>/dev/null || echo "$HOME/.local/bin/herdr-app")"
     mods_bad=""

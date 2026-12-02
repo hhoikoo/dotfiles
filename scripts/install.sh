@@ -244,12 +244,11 @@ step "5. Directories"
 mkdir -p "$HOME/.config" "$HOME/.config/tmux" "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.claude/rules" "$HOME/.claude/agents" "$HOME/.codex" "$HOME/.gemini"
 # Herdr core writes its own state next to its templates, so the templates folder must not be a link into the repo
 mkdir -p "$HOME/.config/herdr-core/templates"
-# The Herdr app rewrites files in its folder (AGENTS.md, the .d.ts files, layout state, a mod's jsconfig.json) and a mod writes
-# its renders into its own folder, so each folder that holds stowed files is created first and stow links the files one by one
+# The Herdr app rewrites files in its folder (AGENTS.md, the .d.ts files, layout state, a mod's jsconfig.json), so each folder that holds stowed files is created first and stow links the files one by one
 herdr_app_pkg=0
 for pkg in "${PKGS[@]}"; do [[ $pkg == herdr-app ]] && herdr_app_pkg=1; done
 if (( herdr_app_pkg )); then
-  mkdir -p "$HOME/.config/herdr-app/layouts" "$HOME/.config/herdr-app/themes" "$HOME/.local/share/herdr-md" "$HOME/.local/share/herdr-app"
+  mkdir -p "$HOME/.config/herdr-app/layouts" "$HOME/.config/herdr-app/themes" "$HOME/.local/share/herdr-app"
   for dir in "$REPO"/herdr-app/.config/herdr-app/mods/*/; do
     mkdir -p "$HOME/.config/herdr-app/mods/$(basename "$dir")"
   done
@@ -373,22 +372,6 @@ else
     log "done" "nvim plugins moved to lockfile"
   else
     warn "nvim plugins differ from lockfile: $(nvim_stale | tr '\n' ' ')"
-  fi
-fi
-# Markdown renderer for the Herdr file-view mod: markdown-it, Mermaid, KaTeX and puppeteer-core, installed from the tracked
-# lockfile with the node and pnpm that mise owns. Headless Chrome comes from the Brewfile (macOS); on Linux it must be on the machine.
-if (( herdr_app_pkg )); then
-  md_dir="$HOME/.local/share/herdr-md"
-  if [[ -f $md_dir/node_modules/.pnpm/lock.yaml ]] && cmp -s "$md_dir/pnpm-lock.yaml" "$md_dir/node_modules/.pnpm/lock.yaml"; then
-    log skip "herdr-md dependencies"
-  else
-    pnpm_cmd=(pnpm)
-    have pnpm || pnpm_cmd=(mise exec -- pnpm)
-    if (cd "$md_dir" && "${pnpm_cmd[@]}" install --frozen-lockfile >/dev/null); then
-      log "done" "herdr-md dependencies"
-    else
-      warn "pnpm install in $md_dir failed; the file-view Markdown preview will not render"
-    fi
   fi
 fi
 # Codex: no update check, no startup notices, no analytics, feedback or OpenTelemetry. Merged into the untracked
