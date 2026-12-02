@@ -1,37 +1,159 @@
 // Markdown viewer. props: { file, machine? }. The renderer in ~/.local/share/herdr-md turns the
-// file into PNG strips (markdown-it, GitHub styles, Mermaid, KaTeX, headless Chrome); this mod
-// shows them in a scrollable column with an "Open in browser" button.
+// file into PNG strips at the pane's width (markdown-it, GitHub styles, Mermaid, KaTeX, headless
+// Chrome); this mod shows them in a scrollable column. The bar has "Source" (the file in Herdr's
+// editor, saved with cmd-s through keys.json "mod:md-viewer"), "Show in Finder" and "Open in browser".
 //
 // Herdr shows images only from inside the mod's own folder and reloads the mod on every write
 // there. The renderer therefore writes only when the content hash changes, and init() runs it on
-// every load: a reload after a write finds the manifest and writes nothing.
+// every load: a reload after a write finds the manifest and writes nothing. Because a write
+// restarts the mod, the mode, width and cursor are kept in localStorage and restored by init().
 import { View, div, image } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { exec, home, appHome, props, settings, theme, checking, window } from "herdr";
+import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
+import { exec, home, appHome, props, settings, theme, checking, window, readTextFile, writeTextFile, nextCommand } from "herdr";
 
 const MOD = "md-viewer";
 const MAC = () => window()?.platform === "macos";
+const DEFAULT_WIDTH = 880;
+const RESIZE_DELAY_MS = 350;
+
+const storeKey = (file) => `${MOD}:${file}`;
+function load(file) {
+  try {
+    return JSON.parse(localStorage.getItem(storeKey(file)) || "{}");
+  } catch {
+    return {};
+  }
+}
+function store(file, patch) {
+  localStorage.setItem(storeKey(file), JSON.stringify({ ...load(file), ...patch }));
+}
 
 export default class MdViewer extends View {
   init(_props, cx) {
     this.state = { kind: "loading" };
+    this.tick = 0;
+    this.dirty = false;
+    this.message = "";
     if (checking()) return;
     const { file, machine } = props() ?? {};
+    this.file = file;
+    this.machine = machine ?? null;
     if (!file) {
       this.state = { kind: "error", message: "No file given." };
       return;
     }
+    const saved = load(file);
+    this.mode = saved.mode === "source" ? "source" : "view";
+    this.width = saved.width ?? null;
+    this.started = this.width != null;
     cx.spawn(async (cx) => {
-      try {
-        const args = [`${home()}/.local/share/herdr-md/render.mjs`, "--file", file, "--out", `${appHome()}/mods/${MOD}`, "--theme", settings().dark === false ? "light" : "dark"];
-        if (machine) args.push("--machine", machine);
-        const r = await exec("node", args, { timeout: 120000 });
-        if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `render exited ${r.code}`);
-        this.state = { kind: "ready", ...JSON.parse(r.stdout) };
-      } catch (e) {
-        this.state = { kind: "error", message: String(e?.message ?? e) };
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "save") await this.save(cx);
+        else if (command === "source") await this.setMode("source", cx);
+        else if (command === "view") await this.setMode("view", cx);
+        else if (command === "toggle") await this.setMode(this.mode === "source" ? "view" : "source", cx);
       }
+    });
+    cx.spawn(async (cx) => {
+      if (this.started) await this.renderDoc(this.width);
+      if (this.mode === "source") await this.openSource(saved.cursor);
       cx.notify();
+    });
+  }
+
+  // Runs the renderer at this width; an unchanged file and width write nothing.
+  async renderDoc(width) {
+    try {
+      const args = [`${home()}/.local/share/herdr-md/render.mjs`, "--file", this.file, "--out", `${appHome()}/mods/${MOD}`, "--theme", settings().dark === false ? "light" : "dark", "--width", String(width)];
+      if (this.machine) args.push("--machine", this.machine);
+      const r = await exec("node", args, { timeout: 120000 });
+      if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `render exited ${r.code}`);
+      this.state = { kind: "ready", ...JSON.parse(r.stdout) };
+    } catch (e) {
+      this.state = { kind: "error", message: String(e?.message ?? e) };
+    }
+  }
+
+  async openSource(cursor) {
+    if (this.editor) return;
+    try {
+      const text = await readTextFile(this.file, { on: this.machine });
+      if (text == null) throw new Error("File not found.");
+      this.original = text;
+      this.editor = EditorState.new({
+        language: "markdown",
+        value: text,
+        readonly: this.machine != null,
+        soft_wrap: true,
+        font_family: settings().font_family,
+        syntax: { heading: theme().accent, link: theme().ansi6 },
+      });
+      this.editor.on("change", (_e, cx) => {
+        const dirty = this.editor.value() !== this.original;
+        if (dirty !== this.dirty) {
+          this.dirty = dirty;
+          cx.notify();
+        }
+      });
+      if (cursor) this.editor.set_selected_range({ start: cursor, end: cursor });
+      this.editor.focus();
+    } catch (e) {
+      this.message = String(e?.message ?? e);
+    }
+  }
+
+  async setMode(mode, cx) {
+    this.mode = mode;
+    store(this.file, { mode });
+    if (mode === "source") await this.openSource(load(this.file).cursor);
+    else this.editor?.blur();
+    cx.notify();
+  }
+
+  // Saves the editor text, then renders again; the render's write restarts this mod, and init() restores the mode and cursor.
+  async save(cx) {
+    if (this.mode !== "source" || !this.editor || this.machine) return;
+    const text = this.editor.value();
+    try {
+      if (text !== this.original) await writeTextFile(this.file, text, this.original);
+      this.original = text;
+      this.dirty = false;
+      this.message = "Saved";
+      store(this.file, { cursor: this.editor.selected_range().start });
+      cx.notify();
+      await this.renderDoc(this.width ?? this.paneWidth ?? DEFAULT_WIDTH);
+    } catch (e) {
+      this.message = `Not saved: ${String(e?.message ?? e)}`;
+    }
+    cx.notify();
+  }
+
+  onSize(size, cx) {
+    if (this.file == null) return;
+    const width = Math.max(200, Math.floor(size.width / (settings().zoom || 1)));
+    this.paneWidth = width;
+    if (!this.started) {
+      // First open without a remembered width: render once at the real width.
+      this.started = true;
+      this.width = width;
+      store(this.file, { width });
+      cx.spawn(async (cx) => {
+        await this.renderDoc(width);
+        cx.notify();
+      });
+      return;
+    }
+    if (width === this.width || this.mode !== "view") return;
+    const tick = ++this.tick;
+    cx.timer.after(RESIZE_DELAY_MS, (cx) => {
+      if (tick !== this.tick || this.mode !== "view") return;
+      this.width = width;
+      store(this.file, { width });
+      cx.spawn(async (cx) => {
+        await this.renderDoc(width);
+        cx.notify();
+      });
     });
   }
 
@@ -40,45 +162,70 @@ export default class MdViewer extends View {
     exec(MAC() ? "open" : "xdg-open", [`${appHome()}/mods/${MOD}/${this.state.html}`]);
   }
 
-  render(_cx) {
+  showInFinder() {
+    if (this.machine) return;
+    if (MAC()) exec("open", ["-R", this.file]);
+    else exec("xdg-open", [this.file.replace(/\/[^/]*$/, "") || "/"]);
+  }
+
+  button(id, label, onClick, active = false) {
+    const t = theme();
+    return div()
+      .id(id)
+      .flex_none()
+      .px(8)
+      .py(3)
+      .rounded(5)
+      .border_1()
+      .border_color(active ? t.accent : t.border)
+      .text_color(t.foreground)
+      .hover((el) => el.bg(t.hover))
+      .on_click(onClick)
+      .child(label);
+  }
+
+  render(cx) {
     const t = theme();
     const s = this.state;
+    const source = this.mode === "source";
     const name = (props()?.file ?? "").split("/").pop();
     const bar = h_flex()
       .id("md-bar")
       .flex_none()
       .h(34)
       .px(12)
-      .gap(10)
+      .gap(8)
       .items_center()
       .bg(t.chrome)
       .border_b_1()
       .border_color(t.border)
       .text_size(12)
-      .child(div().flex_1().truncate().text_color(t.muted).child(name))
-      .child(
-        div()
-          .id("md-browser")
-          .px(8)
-          .py(3)
-          .rounded(5)
-          .border_1()
-          .border_color(t.border)
-          .text_color(t.foreground)
-          .hover((el) => el.bg(t.hover))
-          .on_click(() => this.openInBrowser())
-          .child("Open in browser"),
-      );
-    const body =
-      s.kind === "ready"
-        ? v_flex()
-            .id("md-pages")
-            .flex_1()
-            .min_h(0)
-            .overflow_y_scrollbar()
-            .items_start()
-            .children(s.pages.map((p, i) => image(`mods/${MOD}/${p}`).w(s.width).h(s.heights[i]).flex_none()))
-        : div().flex_1().p(16).text_size(13).text_color(s.kind === "error" ? t.blocked : t.muted).child(s.kind === "error" ? s.message : "Rendering...");
-    return v_flex().id("md-root").size_full().bg(t.background).child(bar).child(body);
+      .child(div().flex_1().truncate().text_color(t.muted).child(`${name}${this.dirty ? " (modified)" : ""}${this.message ? `  ${this.message}` : ""}`))
+      .when(source && !this.machine, (el) => el.child(this.button("md-save", "Save", (_e, cx) => this.save(cx))))
+      .child(this.button("md-source", "Source", (_e, cx) => this.setMode(source ? "view" : "source", cx), source))
+      .when(!this.machine, (el) => el.child(this.button("md-finder", "Show in Finder", () => this.showInFinder())))
+      .child(this.button("md-browser", "Open in browser", () => this.openInBrowser()));
+    let body;
+    if (source && this.editor) {
+      body = div().id("md-source-body").flex_1().min_h(0).child(Editor.new(this.editor).size_full());
+    } else if (!source && s.kind === "ready") {
+      body = v_flex()
+        .id("md-pages")
+        .flex_1()
+        .min_h(0)
+        .overflow_y_scrollbar()
+        .items_start()
+        .children(s.pages.map((p, i) => image(`mods/${MOD}/${p}`).w(s.width).h(s.heights[i]).flex_none()));
+    } else {
+      const failed = s.kind === "error" || (source && this.message);
+      body = div().flex_1().p(16).text_size(13).text_color(failed ? t.blocked : t.muted).child(source && !this.editor ? this.message || "Loading..." : s.kind === "error" ? s.message : "Rendering...");
+    }
+    return v_flex()
+      .id("md-root")
+      .size_full()
+      .bg(t.background)
+      .on_size_change((size, cx) => this.onSize(size, cx))
+      .child(bar)
+      .child(body);
   }
 }
