@@ -1,10 +1,10 @@
-// Installed as a copy, not a link: Herdr refuses a link handler that is a symlink out of the app folder (herdr-app check: "resolves outside the application directory"). scripts/install.sh copies it from ~/.local/share/herdr-app/copied.
-// Cmd-click handler (Ctrl-click off macOS).
-//   URL                        the system browser, also when the click came from a remote terminal
-//   folder                     the system file manager (Finder on macOS), local terminals only
-//   any other file, with or without :line or #L5   the file-view mod in a pane beside the terminal, at that line (Markdown opens in Preview)
-//   anything else (no path resolved)   "pass": Herdr's default opener
-// Files on another machine are read there by the views, through herdr-core.
+// Cmd-click routing for terminals (Ctrl-click off macOS). The links mod is this handler and its mod.json, with no view.
+//   URL                                 the system browser, also when the click came from a terminal on another machine
+//   folder                              the system file manager (Finder on macOS), local terminals only
+//   any other file, with or without a line (path:12, path#L12)   the file-view mod in a pane beside the terminal, at that line
+//   nothing resolved                    "pass": Herdr's default opener
+// A file on another machine is read there by file-view, through herdr-core.
+// Herdr refuses a link handler that is a symlink out of the app folder (herdr-app check: "resolves outside the application directory"), so scripts/install.sh installs this mod as copies.
 import { run, exec, window, notify, panes } from "herdr";
 
 function absolute(link, source) {
@@ -42,10 +42,8 @@ async function isFolder(path) {
   }
 }
 
-const sleep = (seconds) => exec("sleep", [seconds]);
-
-// Opens file-view beside the clicked terminal and names the new pane after the file (and line), since the pane header shows the mod name otherwise.
-// run() returns no pane id, so the new pane is the file-view pane that was not there before the split.
+// Opens file-view beside the clicked terminal and names the new pane after the file and line, because the pane header shows the mod name otherwise.
+// run() returns no pane id, so the new pane is the file-view pane that was not there before the split. The shell has no setTimeout, so the wait is a sleep.
 async function openFileView(source, file, machine, line) {
   const known = new Set(panes().filter((p) => p.mod === "file-view").map((p) => p.pane));
   run("pane.split", { direction: "right", pane: source.pane, mod: "file-view", props: { file, machine, line } });
@@ -56,7 +54,7 @@ async function openFileView(source, file, machine, line) {
       run("pane.rename", { pane: fresh.pane, name });
       return;
     }
-    await sleep("0.05");
+    await exec("sleep", ["0.05"]);
   }
 }
 

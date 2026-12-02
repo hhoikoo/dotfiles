@@ -205,7 +205,7 @@ if [[ $herdr_mode == app ]]; then
   else
     bad "herdr app: telemetry is not false in $app_home/settings.json; run make link"
   fi
-  # Herdr refuses a link handler that is a symlink, so link.js is a copy that must match the repo
+  # Herdr refuses a link handler that is a symlink, so the mods under copied/ are copies that must match the repo
   copied="$REPO/herdr-app/.local/share/herdr-app/copied"
   copies_ok=1
   while IFS= read -r -d '' f; do
@@ -230,7 +230,7 @@ if [[ $herdr_mode == app ]]; then
   if command -v herdr-app >/dev/null 2>&1 || [[ -x $HOME/.local/bin/herdr-app ]]; then
     check_bin="$(command -v herdr-app 2>/dev/null || echo "$HOME/.local/bin/herdr-app")"
     mods_bad=""
-    for m in "$REPO"/herdr-app/.config/herdr-app/mods/*/; do
+    for m in "$REPO"/herdr-app/.config/herdr-app/mods/*/ "$copied"/mods/*/; do
       HERDR_APP_HOME="$app_home" "$check_bin" check "$app_home/mods/$(basename "$m")" >/dev/null 2>&1 || mods_bad+=" $(basename "$m")"
     done
     if [[ -z $mods_bad ]]; then pass "herdr-app check passes for every mod"; else bad "herdr-app check failed for:$mods_bad"; fi

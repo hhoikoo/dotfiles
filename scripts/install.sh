@@ -297,13 +297,13 @@ fi
 stow -d "$REPO" -t "$HOME" --restow "${PKGS[@]}"
 log ok "stowed: ${PKGS[*]}"
 
-# Herdr refuses a link handler (link.js) that is a symlink out of its folder, so these files are copies. A copy is written
-# only when its content changes, because every write into a mod's folder reloads the mod.
+# Herdr refuses a link handler (link.js) that is a symlink out of its folder, so the mods under copied/ are installed as copies. A copy is written only when its content changes, because every write into a mod's folder reloads the mod.
 if (( herdr_app_pkg )); then
   copied="$REPO/herdr-app/.local/share/herdr-app/copied"
   while IFS= read -r -d '' f; do
     rel="${f#"$copied/"}"
     dst="$HOME/.config/herdr-app/$rel"
+    mkdir -p "$(dirname "$dst")"
     if [[ ! -L $dst ]] && cmp -s "$f" "$dst"; then
       log ok "herdr-app/$rel"
     else
@@ -387,7 +387,7 @@ if (( herdr_app_pkg )); then
     if (cd "$md_dir" && "${pnpm_cmd[@]}" install --frozen-lockfile >/dev/null); then
       log "done" "herdr-md dependencies"
     else
-      warn "pnpm install in $md_dir failed; the Markdown viewer will not render"
+      warn "pnpm install in $md_dir failed; the file-view Markdown preview will not render"
     fi
   fi
 fi
