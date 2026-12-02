@@ -1,4 +1,4 @@
-// Herdr's tab bar mod `tabs`, cloned (mod.clone) so that the side panel buttons are ours: Files and Agents, whatever the welcome set in shared `workspace.panels`, in that order. The rest is unchanged.
+// Herdr's tab bar mod `tabs`, cloned (mod.clone) so that the side panel buttons are ours: Files and Agents, whatever the welcome set in shared `workspace.panels`, in that order. The + button opens `new-menu-plus`. The rest is unchanged.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
@@ -148,7 +148,7 @@ export default class Tabs extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("agents"), el => el.child(panelButton("agents", "Agents", "icons/agent.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))

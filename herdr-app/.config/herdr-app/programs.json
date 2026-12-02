@@ -1,5 +1,5 @@
 {
   "programs": {
-    "agy": { "name": "agy", "tile": "#3b3b3b", "color": "#f8f8f0", "match": ["antigravity", "antigravity-cli"], "run": ["agy"] }
+    "antigravity": { "match": ["agy", "antigravity-cli"] }
   }
 }
