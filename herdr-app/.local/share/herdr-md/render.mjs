@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Render a Markdown file to PNG strips for the Herdr md-viewer mod.
+// Render a Markdown file to PNG strips for the Herdr file-view mod.
 //
 // markdown-it builds the HTML (GitHub stylesheet, highlight.js, KaTeX), headless Chrome
 // (puppeteer-core, the system Chrome) draws it, Mermaid runs in that page, and the page is cut
@@ -8,12 +8,12 @@
 // Usage: render.mjs --file <path> --out <dir> [--machine <name>] [--width <css px>] [--theme dark|light]
 //        render.mjs --start --app <app home>   (start the render server if it is not running; prints {port, token})
 //
-// The viewer mod talks to a small render server (--serve, started by --start) that keeps one headless
+// The file-view mod talks to a small render server (--serve, started by --start) that keeps one headless
 // Chrome and the loaded modules alive between renders and exits after IDLE_MS without a request. Mermaid and KaTeX
 // are loaded only for documents that use them. Without a server, running the script as above renders once.
 //
 // Prints one JSON line {hash, pages, width, heights, html}. The images are named <hash>-<n>.png, <hash>.html is the page for a browser, and they
-// are written into --out only when no manifest for the same content exists. The viewer mod
+// are written into --out only when no manifest for the same content exists. The file-view mod
 // reloads on every write into its folder, so an unchanged file must write nothing.
 import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";

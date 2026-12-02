@@ -1,7 +1,7 @@
-// Markdown viewer. props: { file, machine? }. The renderer in ~/.local/share/herdr-md turns the
-// file into PNG strips at the pane's width (markdown-it, GitHub styles, Mermaid, KaTeX, headless
-// Chrome, kept alive in a render server the mod starts on first use); this mod shows them in a scrollable column. The bar has "Source" (the file in Herdr's
-// editor, saved with cmd-s through keys.json "mod:md-viewer"), "Show in Finder" and "Open in browser".
+// File view for every file Cmd-click opens. props: { file, machine?, line? }. Source mode is Herdr's editor (the file's language, line numbers, cursor at `line`),
+// saved with cmd-s through keys.json "mod:file-view", with Show in Finder. A Markdown file opens in Preview, where the renderer in ~/.local/share/herdr-md turns it
+// into PNG strips at the pane's width (markdown-it, GitHub styles, Mermaid, KaTeX, headless Chrome kept alive in a render server the mod starts on first use) shown in a
+// scrollable column, and the bar has a button that switches between Preview and Source plus "Open in browser". Every other file opens in source. Files on another machine are read only.
 //
 // Herdr shows images only from inside the mod's own folder and reloads the mod on every write
 // there. The renderer therefore writes only when the content hash changes, and init() runs it on
@@ -11,7 +11,9 @@ import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
 import { exec, home, appHome, props, settings, theme, checking, window, readTextFile, writeTextFile, nextCommand } from "herdr";
 
-const MOD = "md-viewer";
+const MOD = "file-view";
+const MARKDOWN = /\.(md|markdown|mdx)$/i;
+const LANG = { js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", tsx: "js", json: "json", py: "python", rs: "rust", go: "go", sh: "bash", bash: "bash", zsh: "bash", md: "markdown", markdown: "markdown", mdx: "markdown", toml: "yaml", yml: "yaml", yaml: "yaml", lua: "lua", css: "css", html: "html" };
 const MAC = () => window()?.platform === "macos";
 const DEFAULT_WIDTH = 880;
 const RESIZE_DELAY_MS = 150;
@@ -29,24 +31,38 @@ function store(file, patch) {
   localStorage.setItem(storeKey(file), JSON.stringify({ ...load(file), ...patch }));
 }
 
-export default class MdViewer extends View {
+// UTF-16 offset of the start of a 1-based line.
+function offsetOfLine(text, line) {
+  let offset = 0;
+  for (let i = 1; i < line; i++) {
+    const next = text.indexOf("\n", offset);
+    if (next < 0) break;
+    offset = next + 1;
+  }
+  return offset;
+}
+
+export default class FileView extends View {
   init(_props, cx) {
     this.state = { kind: "loading" };
     this.tick = 0;
     this.dirty = false;
     this.message = "";
     if (checking()) return;
-    const { file, machine } = props() ?? {};
+    const { file, machine, line } = props() ?? {};
     this.file = file;
+    this.line = line ?? null;
+    this.markdown = MARKDOWN.test(file ?? "");
     this.machine = machine ?? null;
     if (!file) {
       this.state = { kind: "error", message: "No file given." };
       return;
     }
     const saved = load(file);
-    this.mode = saved.mode === "source" ? "source" : "view";
+    // A Markdown file opens in Preview unless a line was asked for or the last visit ended in Source; any other file is always source.
+    this.mode = !this.markdown || this.line != null || saved.mode === "source" ? "source" : "view";
     this.width = saved.width ?? null;
-    this.started = this.width != null;
+    this.started = !this.markdown || this.width != null;
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -57,8 +73,8 @@ export default class MdViewer extends View {
       }
     });
     cx.spawn(async (cx) => {
-      if (this.started) await this.renderDoc(this.width);
-      if (this.mode === "source") await this.openSource(saved.cursor);
+      if (this.markdown && this.width != null) await this.renderDoc(this.width);
+      if (this.mode === "source") await this.openSource(this.line != null ? null : saved.cursor);
       cx.notify();
     });
   }
@@ -116,10 +132,10 @@ export default class MdViewer extends View {
       if (text == null) throw new Error("File not found.");
       this.original = text;
       this.editor = EditorState.new({
-        language: "markdown",
+        language: LANG[this.file.split(".").pop().toLowerCase()],
         value: text,
         readonly: this.machine != null,
-        soft_wrap: true,
+        soft_wrap: this.markdown,
         font_family: settings().font_family,
         syntax: { heading: theme().accent, link: theme().ansi6 },
       });
@@ -130,7 +146,8 @@ export default class MdViewer extends View {
           cx.notify();
         }
       });
-      if (cursor) this.editor.set_selected_range({ start: cursor, end: cursor });
+      const at = this.line != null ? offsetOfLine(text, this.line) : cursor;
+      if (at) this.editor.set_selected_range({ start: at, end: at });
       this.editor.focus();
     } catch (e) {
       this.message = String(e?.message ?? e);
@@ -138,6 +155,7 @@ export default class MdViewer extends View {
   }
 
   async setMode(mode, cx) {
+    if (mode === "view" && !this.markdown) return;
     this.mode = mode;
     store(this.file, { mode });
     if (mode === "source") await this.openSource(load(this.file).cursor);
@@ -156,7 +174,7 @@ export default class MdViewer extends View {
       this.message = "Saved";
       store(this.file, { cursor: this.editor.selected_range().start });
       cx.notify();
-      await this.renderDoc(this.width ?? this.paneWidth ?? DEFAULT_WIDTH);
+      if (this.markdown) await this.renderDoc(this.width ?? this.paneWidth ?? DEFAULT_WIDTH);
     } catch (e) {
       this.message = `Not saved: ${String(e?.message ?? e)}`;
     }
@@ -164,7 +182,7 @@ export default class MdViewer extends View {
   }
 
   onSize(size, cx) {
-    if (this.file == null) return;
+    if (this.file == null || !this.markdown) return;
     const width = Math.max(200, Math.floor(size.width / (settings().zoom || 1)));
     this.paneWidth = width;
     if (!this.started) {
@@ -223,8 +241,9 @@ export default class MdViewer extends View {
     const s = this.state;
     const source = this.mode === "source";
     const name = (props()?.file ?? "").split("/").pop();
+    const line = props()?.line;
     const bar = h_flex()
-      .id("md-bar")
+      .id("fv-bar")
       .flex_none()
       .h(34)
       .px(12)
@@ -234,17 +253,17 @@ export default class MdViewer extends View {
       .border_b_1()
       .border_color(t.border)
       .text_size(12)
-      .child(div().flex_1().truncate().text_color(t.muted).child(`${name}${this.dirty ? " (modified)" : ""}${this.message ? `  ${this.message}` : ""}`))
-      .when(source && !this.machine, (el) => el.child(this.button("md-save", "Save", (_e, cx) => this.save(cx))))
-      .child(this.button("md-source", source ? "Preview" : "Source", (_e, cx) => this.setMode(source ? "view" : "source", cx)))
-      .when(!this.machine, (el) => el.child(this.button("md-finder", "Show in Finder", () => this.showInFinder())))
-      .child(this.button("md-browser", "Open in browser", () => this.openInBrowser()));
+      .child(div().flex_1().truncate().text_color(t.muted).child(`${name}${source && line ? `:${line}` : ""}${this.dirty ? " (modified)" : ""}${this.message ? `  ${this.message}` : ""}`))
+      .when(source && !this.machine, (el) => el.child(this.button("fv-save", "Save", (_e, cx) => this.save(cx))))
+      .when(this.markdown, (el) => el.child(this.button("fv-mode", source ? "Preview" : "Source", (_e, cx) => this.setMode(source ? "view" : "source", cx))))
+      .when(!this.machine, (el) => el.child(this.button("fv-finder", "Show in Finder", () => this.showInFinder())))
+      .when(this.markdown, (el) => el.child(this.button("fv-browser", "Open in browser", () => this.openInBrowser())));
     let body;
     if (source && this.editor) {
-      body = div().id("md-source-body").flex_1().min_h(0).child(Editor.new(this.editor).size_full());
+      body = div().id("fv-source").flex_1().min_h(0).child(Editor.new(this.editor).size_full());
     } else if (!source && s.kind === "ready") {
       body = v_flex()
-        .id("md-pages")
+        .id("fv-pages")
         .flex_1()
         .min_h(0)
         .overflow_y_scrollbar()
@@ -255,7 +274,7 @@ export default class MdViewer extends View {
       body = div().flex_1().p(16).text_size(13).text_color(failed ? t.blocked : t.muted).child(source && !this.editor ? this.message || "Loading..." : s.kind === "error" ? s.message : "Rendering...");
     }
     return v_flex()
-      .id("md-root")
+      .id("fv-root")
       .size_full()
       .bg(t.background)
       .on_size_change((size, cx) => this.onSize(size, cx))

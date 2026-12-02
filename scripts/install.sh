@@ -375,7 +375,7 @@ else
     warn "nvim plugins differ from lockfile: $(nvim_stale | tr '\n' ' ')"
   fi
 fi
-# Markdown renderer for the Herdr md-viewer mod: markdown-it, Mermaid, KaTeX and puppeteer-core, installed from the tracked
+# Markdown renderer for the Herdr file-view mod: markdown-it, Mermaid, KaTeX and puppeteer-core, installed from the tracked
 # lockfile with the node and pnpm that mise owns. Headless Chrome comes from the Brewfile (macOS); on Linux it must be on the machine.
 if (( herdr_app_pkg )); then
   md_dir="$HOME/.local/share/herdr-md"

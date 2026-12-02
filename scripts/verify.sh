@@ -223,9 +223,9 @@ if [[ $herdr_mode == app ]]; then
     bad "herdr-md dependencies missing or stale; run make link"
   fi
   if [[ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]] || command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || [[ -n ${CHROME:-} && -x ${CHROME:-} ]]; then
-    pass "headless Chrome available for the Markdown viewer"
+    pass "headless Chrome available for the file-view Markdown preview"
   else
-    warn "no Chrome or Chromium: the Herdr Markdown viewer cannot render"
+    warn "no Chrome or Chromium: the Herdr file-view Markdown preview cannot render"
   fi
   if command -v herdr-app >/dev/null 2>&1 || [[ -x $HOME/.local/bin/herdr-app ]]; then
     check_bin="$(command -v herdr-app 2>/dev/null || echo "$HOME/.local/bin/herdr-app")"

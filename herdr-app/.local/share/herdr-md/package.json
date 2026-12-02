@@ -2,7 +2,7 @@
   "name": "herdr-md",
   "private": true,
   "type": "module",
-  "description": "Markdown to PNG strips for the Herdr md-viewer mod",
+  "description": "Markdown to PNG strips for the Herdr file-view mod",
   "dependencies": {
     "@vscode/markdown-it-katex": "^1.1.2",
     "github-markdown-css": "^5.9.0",

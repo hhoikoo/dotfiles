@@ -85,7 +85,7 @@
     "cmd-right": "send:\u0005",
     "cmd-backspace": "send:\u0015"
   },
-  "mod:md-viewer": {
-    "cmd-s": "md-viewer.save"
+  "mod:file-view": {
+    "cmd-s": "file-view.save"
   }
 }
