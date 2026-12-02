@@ -85,7 +85,6 @@
     "ctrl-alt-shift-right": "tile.right-left",
     "ctrl-alt-shift-up": "tile.top-bottom",
     "ctrl-alt-shift-down": "tile.bottom-top",
-    "cmd-shift-g": "topbar.mode",
     "cmd-shift-k": "topbar.pin"
   }
 }
