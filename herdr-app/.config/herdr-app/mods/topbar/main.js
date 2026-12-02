@@ -4,7 +4,7 @@
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, machines, nextCommand, checking } from "herdr";
+import { spaces, terminals, panes, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, machines, nextCommand, checking } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -32,7 +32,11 @@ function label(tab, lead) {
 
 const MODES = ["groups", "switcher"];
 const mode = () => (MODES.includes(shared("topbar.mode")) ? shared("topbar.mode") : "groups");
-const pins = () => (Array.isArray(shared("topbar.pins")) ? shared("topbar.pins") : []);
+// Pins the owner set, kept in shared state.
+const stored = () => (Array.isArray(shared("topbar.pins")) ? shared("topbar.pins") : []);
+// A tab holding an orchestration master (a terminal labelled work.role=master by the work plugin) is always pinned, so the pin follows the label to a successor master.
+const masterTabs = () => terminals().filter((t) => t.labels?.["work.role"] === "master" && t.labels?.["herdr.tab"]).map((t) => t.labels["herdr.tab"]);
+const pins = () => [...new Set([...stored(), ...masterTabs()])];
 
 // What the spaces mod's avatars use for a stored colour name, so a space keeps its colour; a space without one gets a colour from its id.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
@@ -49,7 +53,7 @@ const tint = (hex, alpha) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + alpha.toString
 
 // Pin or unpin a tab, and keep the pinned ones at the front of its space.
 function setPinned(space, id, on) {
-  const rest = pins().filter((p) => p !== id);
+  const rest = stored().filter((p) => p !== id);
   setShared("topbar.pins", on ? [...rest, id] : rest);
   if (!on) return;
   const before = space.tabs.filter((c) => c.id !== id && rest.includes(c.id)).length;
@@ -80,7 +84,7 @@ export default class TopBar extends View {
     // Forget pins of tabs that are gone, but not while a machine's tabs may still be loading.
     cx.timer.every(10000, () => {
       const all = new Set(spaces().flatMap((s) => s.tabs.map((c) => c.id)));
-      if (all.size && machines().every((m) => m.layout === "ready") && pins().some((id) => !all.has(id))) setShared("topbar.pins", pins().filter((id) => all.has(id)));
+      if (all.size && machines().every((m) => m.layout === "ready") && stored().some((id) => !all.has(id))) setShared("topbar.pins", stored().filter((id) => all.has(id)));
     });
   }
 
