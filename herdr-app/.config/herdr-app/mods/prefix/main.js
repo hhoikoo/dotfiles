@@ -1,12 +1,12 @@
 // A tmux style prefix. keys.json binds ctrl-a to mod.open:prefix, which opens this small popup
-// as the "armed" marker. The next key runs one action, Escape or two seconds cancels, and
+// as the "armed" marker. The next key runs one action, Escape or one second cancels, and
 // ctrl-a again types ctrl-a into the program. Keys are also accepted as the mod command
 // "prefix.key:<key>" so the table below can be driven without a keyboard.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, hc, props, closeOverlay, focused, theme, nextCommand } from "herdr";
 
-const TIMEOUT_MS = 2000;
+const TIMEOUT_MS = 1000;
 const MODIFIER_KEYS = new Set(["shift", "control", "alt", "platform", "function", "capslock"]);
 
 const TABLE = [
@@ -19,6 +19,7 @@ const TABLE = [
   ["c", "new tab", () => run("tab.new", {})],
   ["n", "next tab", () => run("tab.next", {})],
   ["p", "previous tab", () => run("tab.prev", {})],
+  ["x", "close pane", () => run("pane.close", {})],
   [",", "rename tab", () => run("tab.rename", {})],
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), `tab ${n}`, () => run("tab.select", { index: n })]),
 ];
