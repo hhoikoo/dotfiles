@@ -228,5 +228,6 @@
   ],
   "link_handlers": [
     "links"
-  ]
+  ],
+  "terminal_menu": "menu-pin"
 }
