@@ -5,7 +5,7 @@
 // (puppeteer-core, the system Chrome) draws it, Mermaid runs in that page, and the page is cut
 // into strips short enough for one GPU texture each.
 //
-// Usage: render.mjs --file <path> --out <dir> [--machine <name>] [--width 880] [--theme dark|light]
+// Usage: render.mjs --file <path> --out <dir> [--machine <name>] [--width <css px>] [--theme dark|light]
 //
 // Prints one JSON line {hash, pages, width, heights, html}. The images are named <hash>-<n>.png, <hash>.html is the page for a browser, and they
 // are written into --out only when no manifest for the same content exists. The viewer mod
@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const VERSION = "3";
+const VERSION = "4";
 const STRIP_HEIGHT = 1500; // css px per image
 const MAX_STRIPS = 60;
 const KEEP_RENDERS = 12;
@@ -37,7 +37,7 @@ const machine = arg("machine", "");
 const width = Number(arg("width", "880"));
 const theme = arg("theme", "dark") === "light" ? "light" : "dark";
 if (!file || !out) {
-  console.error("usage: render.mjs --file <path> --out <dir> [--machine <name>] [--width 880] [--theme dark|light]");
+  console.error("usage: render.mjs --file <path> --out <dir> [--machine <name>] [--width <css px>] [--theme dark|light]");
   process.exit(2);
 }
 
@@ -87,19 +87,49 @@ const md = new MarkdownIt({
 
 const mod = (p) => pathToFileURL(path.join(here, "node_modules", p)).href;
 const css = (p) => `<link rel="stylesheet" href="${mod(p)}">`;
-const colors = theme === "dark" ? { bg: "#060606", fg: "#f8f8f0" } : { bg: "#ffffff", fg: "#1f2328" };
+const dark = theme === "dark";
+const colors = dark ? { bg: "#060606", fg: "#f8f8f0", pre: "#141414" } : { bg: "#ffffff", fg: "#1f2328", pre: "#f6f8fa" };
 const baseDir = machine ? here : path.dirname(path.resolve(file));
+const narrow = width < 560;
+const mermaidTheme = dark
+  ? { theme: "base", themeVariables: { darkMode: true, background: "#060606", primaryColor: "#1c2430", primaryTextColor: "#f8f8f0", primaryBorderColor: "#98b0e0", lineColor: "#909090", secondaryColor: "#141414", tertiaryColor: "#141414", textColor: "#f8f8f0" } }
+  : { theme: "default" };
+// The page has no fixed width: the PNG render sets it through the viewport, a browser uses its window,
+// and print uses the paper (light colors, 18 mm margins, code wrapped, blocks kept whole).
 const html = `<!doctype html><html><head><meta charset="utf-8"><base href="${pathToFileURL(baseDir + path.sep).href}">
-${css(theme === "dark" ? "github-markdown-css/github-markdown-dark.css" : "github-markdown-css/github-markdown-light.css")}
-${css(theme === "dark" ? "highlight.js/styles/github-dark.css" : "highlight.js/styles/github.css")}
+${dark ? `<link rel="stylesheet" media="screen" href="${mod("github-markdown-css/github-markdown-dark.css")}">
+<link rel="stylesheet" media="screen" href="${mod("highlight.js/styles/github-dark.css")}">
+<link rel="stylesheet" media="print" href="${mod("github-markdown-css/github-markdown-light.css")}">
+<link rel="stylesheet" media="print" href="${mod("highlight.js/styles/github.css")}">` : `${css("github-markdown-css/github-markdown-light.css")}
+${css("highlight.js/styles/github.css")}`}
 ${css("katex/dist/katex.min.css")}
 <style>
   html, body { margin: 0; background: ${colors.bg}; }
-  .markdown-body { box-sizing: border-box; width: ${width}px; padding: 24px 32px; background: ${colors.bg}; color: ${colors.fg}; }
-  .markdown-body pre { background: ${theme === "dark" ? "#141414" : "#f6f8fa"}; }
+  .markdown-body { box-sizing: border-box; width: 100%; padding: ${narrow ? "16px 16px" : "24px 32px"}; background: ${colors.bg}; color: ${colors.fg}; overflow-wrap: anywhere; }
+  .markdown-body pre { background: ${colors.pre}; }
+  .markdown-body img { max-width: 100%; }
+  .markdown-body table { display: block; max-width: 100%; overflow-x: auto; }
   pre.mermaid-src { background: transparent; text-align: center; }
+  @page { margin: 18mm; }
+  @media print {
+    html, body, .markdown-body { background: #fff; color: #1f2328; }
+    .markdown-body { padding: 0; }
+    .markdown-body pre { background: #f6f8fa; white-space: pre-wrap; word-break: break-word; break-inside: avoid; }
+    .markdown-body table, .markdown-body img, .markdown-body blockquote, .mermaid-src { break-inside: avoid; }
+    .markdown-body h1, .markdown-body h2, .markdown-body h3 { break-after: avoid; }
+    ${dark ? "pre.mermaid-src svg { filter: invert(1) hue-rotate(180deg); }" : ""}
+  }
 </style></head><body><article class="markdown-body">${md.render(source)}</article>
-<script src="${mod("mermaid/dist/mermaid.min.js")}"></script></body></html>`;
+<script src="${mod("mermaid/dist/mermaid.min.js")}"></script>
+<script>
+  window.mermaidDone = (async () => {
+    if (window.mermaid) {
+      window.mermaid.initialize({ startOnLoad: false, ...${JSON.stringify(mermaidTheme)} });
+      await window.mermaid.run({ querySelector: "pre.mermaid-src" });
+    }
+    await document.fonts.ready;
+  })();
+</script></body></html>`;
 
 const puppeteer = require("puppeteer-core");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-md-"));
@@ -112,17 +142,7 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width, height: 900, deviceScaleFactor: 2 });
   await page.goto(pathToFileURL(htmlFile).href, { waitUntil: "networkidle0" });
-  await page.evaluate(async (dark) => {
-    if (window.mermaid) {
-      window.mermaid.initialize({
-        startOnLoad: false,
-        theme: dark ? "base" : "default",
-        themeVariables: dark ? { darkMode: true, background: "#060606", primaryColor: "#1c2430", primaryTextColor: "#f8f8f0", primaryBorderColor: "#98b0e0", lineColor: "#909090", secondaryColor: "#141414", tertiaryColor: "#141414", textColor: "#f8f8f0" } : {},
-      });
-      await window.mermaid.run({ querySelector: "pre.mermaid-src" });
-    }
-    await document.fonts.ready;
-  }, theme === "dark");
+  await page.evaluate(() => window.mermaidDone);
   const total = await page.evaluate(() => Math.ceil(document.documentElement.scrollHeight));
   const count = Math.min(MAX_STRIPS, Math.max(1, Math.ceil(total / STRIP_HEIGHT)));
   for (let i = 0; i < count; i++) {
