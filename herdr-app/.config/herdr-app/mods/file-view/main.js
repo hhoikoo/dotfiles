@@ -5,7 +5,7 @@
 // Herdr shows images only from inside the mod's own folder and reloads the mod on every write there. The renderer therefore writes only when the content hash changes, and the mode, width and cursor live in localStorage so that init() restores them after a reload.
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState, TextView } from "gpui-base";
-import { exec, home, appHome, props, settings, theme, checking, window, readTextFile, writeTextFile, nextCommand } from "herdr";
+import { exec, home, appHome, props, settings, theme, checking, window, readTextFile, writeTextFile, nextCommand, panes, focused, run } from "herdr";
 
 // What Preview draws for a Markdown file. "image": the rendered strips described above, with GitHub styling, Mermaid and KaTeX. "text": Herdr's native Markdown view, which is instant and selectable but draws no images, diagrams, math or CSS. The choice between them is still open, so it is this one constant and "image" is the default.
 const MARKDOWN_PREVIEW = "image";
@@ -16,11 +16,14 @@ const RENDER_DIR = () => `${appHome()}/mods/${MOD}`;
 const SERVER_KEY = `${MOD}:server`;
 const DEFAULT_WIDTH = 880;
 const RESIZE_DELAY_MS = 150;
+const DRAFT_DELAY_MS = 200;
+const NAME_WINDOW_MS = 3000;
+const NAME_RETRY_MS = 150;
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 const LABEL = { preview: "Preview", source: "Source" };
 const LANGUAGE = { js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", tsx: "js", json: "json", py: "python", rs: "rust", go: "go", sh: "bash", bash: "bash", zsh: "bash", md: "markdown", markdown: "markdown", mdx: "markdown", toml: "yaml", yml: "yaml", yaml: "yaml", lua: "lua", css: "css", html: "html" };
 
-// Per file state that survives a reload: { mode, width, cursor }.
+// Per file state that survives a reload: { mode, width, cursor, draft }. The draft is the unsaved Source text, { text, base }, where base is the file text it was edited from. Herdr reloads every copy of this mod whenever a file is written into the mod's folder (each render writes one), so a render for one pane would otherwise discard the unsaved edits of another pane on the same file. All panes on a file share one draft: when two panes have unsaved edits, the one edited last is the one that comes back.
 function load(file) {
   try {
     return JSON.parse(localStorage.getItem(`${MOD}:${file}`) || "{}");
@@ -54,6 +57,7 @@ export default class FileView extends View {
   init(_props, cx) {
     this.rendered = { kind: "loading" }; // the image render: loading, ready (the renderer's manifest) or error
     this.resizeTick = 0;
+    this.draftTick = 0;
     this.dirty = false;
     this.message = "";
     if (checking()) return;
@@ -62,6 +66,8 @@ export default class FileView extends View {
     this.machine = machine ?? null;
     this.line = line ?? null;
     this.markdown = MARKDOWN.test(file ?? "");
+    this.bornAt = Date.now();
+    this.paneName = file ? `${file.split("/").pop()}${line != null ? `:${line}` : ""}` : null;
     if (!file) {
       this.rendered = { kind: "error", message: "No file given." };
       return;
@@ -70,6 +76,7 @@ export default class FileView extends View {
     this.mode = !this.markdown || this.line != null || saved.mode === "source" ? "source" : "preview";
     // Without a remembered width the first render waits for onSize() to report the pane's real width.
     this.width = saved.width ?? null;
+    this.nameThePane(cx);
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -140,10 +147,13 @@ export default class FileView extends View {
     if (this.editor) return;
     try {
       const text = await this.readFile();
+      // Unsaved text from before a reload comes back only while the file still has the text it was edited from.
+      const draft = load(this.file).draft;
+      const restored = draft && draft.base === text ? draft.text : null;
       this.original = text;
       this.editor = EditorState.new({
         language: LANGUAGE[this.file.split(".").pop().toLowerCase()],
-        value: text,
+        value: restored ?? text,
         readonly: this.machine != null,
         soft_wrap: this.markdown,
         font_family: settings().font_family,
@@ -155,13 +165,25 @@ export default class FileView extends View {
           this.dirty = dirty;
           cx.notify();
         }
+        this.keepDraft(cx);
       });
+      this.dirty = restored != null && restored !== text;
       const at = this.line != null ? offsetOfLine(text, this.line) : cursor;
       if (at) this.editor.set_selected_range({ start: at, end: at });
       this.editor.focus();
     } catch (e) {
       this.message = errorText(e);
     }
+  }
+
+  // Writes the unsaved text to the draft shortly after the last edit, or drops the draft when nothing is unsaved.
+  keepDraft(cx) {
+    const tick = ++this.draftTick;
+    cx.timer.after(DRAFT_DELAY_MS, () => {
+      if (tick !== this.draftTick || !this.editor) return;
+      const text = this.editor.value();
+      store(this.file, { draft: text === this.original ? null : { text, base: this.original } });
+    });
   }
 
   // Only the "text" preview needs the file's text; it shows the editor's text when Source has been opened.
@@ -211,7 +233,8 @@ export default class FileView extends View {
       this.original = text;
       this.dirty = false;
       this.message = "Saved";
-      store(this.file, { cursor: this.editor.selected_range().start });
+      this.draftTick++;
+      store(this.file, { cursor: this.editor.selected_range().start, draft: null });
       cx.notify();
       if (this.markdown) await this.renderImages(this.width ?? this.paneWidth ?? DEFAULT_WIDTH);
     } catch (e) {
@@ -240,6 +263,25 @@ export default class FileView extends View {
     cx.timer.after(RESIZE_DELAY_MS, (cx) => {
       if (tick === this.resizeTick && this.showsImages()) render(cx);
     });
+  }
+
+  // A new mod pane has no name, and its header then shows the mod name ("file-view"). A mod does not know its own pane id and run() returns none, so for the first seconds after this copy starts it names the focused file-view pane, which is the new one because a split focuses it, after the file and line. Nothing is renamed when a pane already carries that name (a reload of a copy whose pane is named) or when the focused pane is not an unnamed file-view pane. A second pane on the same file and line therefore keeps the mod name.
+  nameThePane(cx) {
+    if (!this.paneName || this.named || Date.now() - this.bornAt > NAME_WINDOW_MS) return;
+    const all = panes();
+    if (all.some((p) => p.mod === MOD && p.name === this.paneName)) {
+      this.named = true;
+      return;
+    }
+    const focus = focused()?.pane;
+    const mine = all.find((p) => p.pane === focus && p.mod === MOD && !p.name);
+    if (mine) {
+      this.named = true;
+      run("pane.rename", { pane: mine.pane, name: this.paneName });
+    } else {
+      // The pane may not be listed or focused yet when this copy starts: look again shortly.
+      cx.timer.after(NAME_RETRY_MS, (cx) => this.nameThePane(cx));
+    }
   }
 
   // The renderer writes the page as HTML beside the images; its print styles fit the paper.

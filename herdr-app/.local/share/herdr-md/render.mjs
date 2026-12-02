@@ -6,7 +6,7 @@
 // into strips short enough for one GPU texture each.
 //
 // Usage: render.mjs --file <path> --out <dir> [--machine <name>] [--width <css px>] [--theme dark|light]
-//        render.mjs --start --app <app home>   (start the render server if it is not running; prints {port, token})
+//        render.mjs --start --app <app home>   (start the render server if it is not running, one per app home; prints {port, token})
 //
 // The file-view mod talks to a small render server (--serve, started by --start) that keeps one headless
 // Chrome and the loaded modules alive between renders and exits after IDLE_MS without a request. Mermaid and KaTeX
@@ -125,10 +125,33 @@ ${hasMermaid ? `<script src="${mod("mermaid/dist/mermaid.min.js")}"></script>
 </script>` : ""}</body></html>`;
 }
 
+// chrome-headless-shell is a plain executable with no app bundle, so macOS never gives it a Dock icon, which the full Chrome app run headless can get. It is looked for in CHROME_HEADLESS_SHELL, in a `browser` folder beside this script (`pnpm dlx @puppeteer/browsers install chrome-headless-shell@stable --path browser` puts it there) and in the Puppeteer cache; without one the system Chrome is used.
+function headlessShellPath() {
+  const find = (dir, depth = 0) => {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+    } catch {}
+    for (const e of names) {
+      const p = path.join(dir, e.name);
+      const kind = fs.statSync(p, { throwIfNoEntry: false });
+      if (kind?.isFile() && e.name === "chrome-headless-shell") return p;
+      if (kind?.isDirectory() && depth < 4) {
+        const found = find(p, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  if (process.env.CHROME_HEADLESS_SHELL && fs.existsSync(process.env.CHROME_HEADLESS_SHELL)) return process.env.CHROME_HEADLESS_SHELL;
+  return find(path.join(here, "browser")) ?? find(path.join(os.homedir(), ".cache", "puppeteer", "chrome-headless-shell"));
+}
+
 let puppeteer;
 function launch() {
   puppeteer ??= require("puppeteer-core");
-  return puppeteer.launch({ executablePath: chromePath(), headless: true, args: ["--allow-file-access-from-files"] });
+  const shell = headlessShellPath();
+  return puppeteer.launch({ executablePath: shell ?? chromePath(), headless: shell ? "shell" : true, args: ["--allow-file-access-from-files"] });
 }
 
 // Draws the page and cuts it into strips. The strips are captured together through the DevTools protocol.
@@ -158,7 +181,8 @@ async function shoot(browser, htmlFile, width, hash) {
 async function renderFile(params, getBrowser) {
   const { file, out, machine = "", width, theme } = params;
   const source = readSource({ machine, file });
-  const sourceKey = createHash("sha256").update(`${machine}\0${file}`).digest("hex").slice(0, 8);
+  // Renders of one file at another width or theme are different renders: each pane keeps its own, and a new render replaces only the older one of the same key. (Replacing all renders of a file made two panes on one file delete each other's, and each deletion reloaded the mod and asked for the render again, for ever.)
+  const sourceKey = createHash("sha256").update(`${machine}\0${file}\0${width}\0${theme}`).digest("hex").slice(0, 8);
   const hash = `${sourceKey}-${createHash("sha256").update(`${VERSION}\0${width}\0${theme}\0${source}`).digest("hex").slice(0, 12)}`;
   const manifestPath = path.join(out, `${hash}.json`);
   if (fs.existsSync(manifestPath)) return fs.readFileSync(manifestPath, "utf8");
@@ -186,7 +210,7 @@ async function renderFile(params, getBrowser) {
   fs.writeFileSync(path.join(out, htmlName), html);
   fs.writeFileSync(manifestPath, manifest);
 
-  // Drop older renders: any other render of this file, then the oldest beyond KEEP_RENDERS.
+  // Drop older renders: the older render with the same key, then the oldest beyond KEEP_RENDERS.
   const renders = fs.readdirSync(out).filter((n) => n.endsWith(".json") && n !== `${hash}.json`);
   const stale = renders.filter((n) => n.startsWith(`${sourceKey}-`));
   const rest = renders.filter((n) => !n.startsWith(`${sourceKey}-`)).map((n) => ({ n, t: fs.statSync(path.join(out, n)).mtimeMs })).sort((a, b) => a.t - b.t);
@@ -256,6 +280,14 @@ async function serve(statePath) {
     });
   });
   server.listen(0, "127.0.0.1", () => {
+    // Never run beside another server for the same state file.
+    try {
+      const other = JSON.parse(fs.readFileSync(statePath, "utf8")).pid;
+      if (other && other !== process.pid) {
+        process.kill(other, 0);
+        process.exit(0);
+      }
+    } catch {}
     fs.mkdirSync(path.dirname(statePath), { recursive: true });
     fs.writeFileSync(statePath, JSON.stringify({ port: server.address().port, token, pid: process.pid }), { mode: 0o600 });
     getBrowser().catch(() => {});
@@ -271,16 +303,40 @@ async function start(statePath) {
       return (await fetch(`http://127.0.0.1:${st.port}/ping`, { headers: { "x-token": st.token } })).ok;
     } catch { return false; }
   };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let st = read();
   if (st && (await alive(st))) return st;
-  fs.rmSync(statePath, { force: true });
-  spawn(process.execPath, [path.join(here, "render.mjs"), "--serve", "--state", statePath], { detached: true, stdio: "ignore" }).unref();
-  for (let i = 0; i < 100; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-    st = read();
-    if (st) return st;
+  // One starter at a time: two panes asking together would otherwise each start a server, and each server a Chrome. The lock file is created exclusively; the first process to create it starts the server and the others wait for its state file. A lock older than 30 s is left over from a crash and is taken over.
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  const lock = `${statePath}.lock`;
+  for (let i = 0; i < 200; i++) {
+    try {
+      fs.closeSync(fs.openSync(lock, "wx"));
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmSync(lock, { force: true });
+      } catch {}
+      st = read();
+      if (st && (await alive(st))) return st;
+      await sleep(100);
+    }
   }
-  throw new Error("render server did not start");
+  try {
+    st = read();
+    if (st && (await alive(st))) return st;
+    fs.rmSync(statePath, { force: true });
+    spawn(process.execPath, [path.join(here, "render.mjs"), "--serve", "--state", statePath], { detached: true, stdio: "ignore" }).unref();
+    for (let i = 0; i < 100; i++) {
+      await sleep(50);
+      st = read();
+      if (st) return st;
+    }
+    throw new Error("render server did not start");
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
 }
 
 function arg(name, fallback) {

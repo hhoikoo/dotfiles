@@ -5,7 +5,7 @@
 //   nothing resolved                    "pass": Herdr's default opener
 // A file on another machine is read there by file-view, through herdr-core.
 // Herdr refuses a link handler that is a symlink out of the app folder (herdr-app check: "resolves outside the application directory"), so scripts/install.sh installs this mod as copies.
-import { run, exec, window, notify, panes } from "herdr";
+import { run, exec, window, notify } from "herdr";
 
 function absolute(link, source) {
   if (link.path) return link.path;
@@ -42,20 +42,9 @@ async function isFolder(path) {
   }
 }
 
-// Opens file-view beside the clicked terminal and names the new pane after the file and line, because the pane header shows the mod name otherwise.
-// run() returns no pane id, so the new pane is the file-view pane that was not there before the split. The shell has no setTimeout, so the wait is a sleep.
-async function openFileView(source, file, machine, line) {
-  const known = new Set(panes().filter((p) => p.mod === "file-view").map((p) => p.pane));
+// Opens file-view beside the clicked terminal. file-view names its own pane after the file and line, because the pane header shows the mod name otherwise and a link handler cannot see the new pane (run() returns no pane id).
+function openFileView(source, file, machine, line) {
   run("pane.split", { direction: "right", pane: source.pane, mod: "file-view", props: { file, machine, line } });
-  const name = `${file.split("/").pop()}${line != null ? `:${line}` : ""}`;
-  for (let i = 0; i < 20; i++) {
-    const fresh = panes().find((p) => p.mod === "file-view" && !known.has(p.pane));
-    if (fresh) {
-      run("pane.rename", { pane: fresh.pane, name });
-      return;
-    }
-    await exec("sleep", ["0.05"]);
-  }
 }
 
 export async function handleLink({ link, source }) {
@@ -70,6 +59,6 @@ export async function handleLink({ link, source }) {
     await openSystem(file);
     return "handled";
   }
-  await openFileView(source, file, machine, link.line ?? null);
+  openFileView(source, file, machine, link.line ?? null);
   return "handled";
 }
