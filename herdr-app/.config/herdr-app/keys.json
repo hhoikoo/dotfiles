@@ -37,7 +37,6 @@
     "shift-f2": "space.rename",
     "cmd-/": "app.help",
     "cmd-shift-/": "app.help",
-    "cmd-b": "layout.toggle:sidebar",
     "cmd-=": "app.zoom_in",
     "cmd-+": "app.zoom_in",
     "cmd--": "app.zoom_out",
@@ -85,6 +84,8 @@
     "ctrl-alt-shift-left": "tile.left-right",
     "ctrl-alt-shift-right": "tile.right-left",
     "ctrl-alt-shift-up": "tile.top-bottom",
-    "ctrl-alt-shift-down": "tile.bottom-top"
+    "ctrl-alt-shift-down": "tile.bottom-top",
+    "cmd-shift-g": "topbar.mode",
+    "cmd-shift-k": "topbar.pin"
   }
 }

@@ -1,0 +1,267 @@
+// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, an optional space switcher, the tab strip, then + (opens `new-menu-plus`), Go to (the picker, the search button the sidebar had) and the Files and Agents panel buttons.
+// Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
+// A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Pinning also moves the tab behind the last pinned one with tab.move so the tab order that keys and tab.next follow matches the bar.
+// The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
+import { View, div, svg, image } from "gpui-kit";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { spaces, panes, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, machines, nextCommand, checking } from "herdr";
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
+const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+
+// A tab Herdr named (unnamed, or after its program) follows its agent's live title, as the agents list does; a name the person gave stays.
+function label(tab, lead) {
+  const prog = lead?.program?.name;
+  const base = tab.named ? tab.name : prog ?? "Terminal";
+  if (!lead?.program?.agent) return base;
+  const live = clean(lead.title);
+  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
+  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
+  return (tab.name === prog || !tab.named) && telling ? live : base;
+}
+
+const MODES = ["groups", "switcher"];
+const mode = () => (MODES.includes(shared("topbar.mode")) ? shared("topbar.mode") : "groups");
+const pins = () => (Array.isArray(shared("topbar.pins")) ? shared("topbar.pins") : []);
+
+// What the spaces mod's avatars use for a stored colour name, so a space keeps its colour; a space without one gets a colour from its id.
+const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const PALETTE = Object.values(MARK);
+function spaceColor(t, s) {
+  const stored = (shared("space.colors") ?? {})[s.id];
+  if (stored) return stored.startsWith("#") ? stored : (MARK[stored] ?? t[stored] ?? PALETTE[0]);
+  let h = 0;
+  for (const ch of s.id) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+// A colour with an alpha byte (0 to 255) when it is #rrggbb, else unchanged.
+const tint = (hex, alpha) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + alpha.toString(16).padStart(2, "0") : hex);
+
+// Pin or unpin a tab, and keep the pinned ones at the front of its space.
+function setPinned(space, id, on) {
+  const rest = pins().filter((p) => p !== id);
+  setShared("topbar.pins", on ? [...rest, id] : rest);
+  if (!on) return;
+  const before = space.tabs.filter((c) => c.id !== id && rest.includes(c.id)).length;
+  if (space.tabs.findIndex((c) => c.id === id) !== before) run("tab.move", { id, index: before + 1 });
+}
+
+export default class TopBar extends View {
+  init(_props, cx) {
+    this.popup = props()?.popup ?? null;
+    if (this.popup) return;
+    this.pressed = null;
+    this.scroll = ScrollHandle.new();
+    try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
+    if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
+    if (checking()) return;
+    // topbar.mode and topbar.pin from keys.json and the palette.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === "mode") setShared("topbar.mode", mode() === "groups" ? "switcher" : "groups");
+        else if (c === "pin") {
+          const space = spaces().find((p) => p.active), tab = space?.tabs.find((x) => x.active);
+          if (tab) setPinned(space, tab.id, !pins().includes(tab.id));
+        }
+        cx.notify();
+      }
+    });
+    // Forget pins of tabs that are gone, but not while a machine's tabs may still be loading.
+    cx.timer.every(10000, () => {
+      const all = new Set(spaces().flatMap((s) => s.tabs.map((c) => c.id)));
+      if (all.size && machines().every((m) => m.layout === "ready") && pins().some((id) => !all.has(id))) setShared("topbar.pins", pins().filter((id) => all.has(id)));
+    });
+  }
+
+  // The side panel is remembered per space: switching shows that space's choice (closed if it never had one), and opening or closing it records it.
+  syncPanel(space, panel, body, enabled) {
+    if (!space || !panel) return;
+    const now = panel.hidden ? null : body?.active ?? null;
+    if (space.id !== this.space) {
+      const first = this.space === undefined;
+      this.space = space.id; this.pending = null;
+      if (!(first && !(space.id in this.panels))) {
+        const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
+        if (want !== now) {
+          this.pending = { want, until: Date.now() + 1000 };
+          if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
+          else run("layout.hide", { id: "panel" });
+          return;
+        }
+      }
+    }
+    // Until the restore lands (or something else won), the old state isn't a choice.
+    if (this.pending) {
+      if (this.pending.want !== now && Date.now() < this.pending.until) return;
+      this.pending = null;
+    }
+    if (this.panels[space.id] === now) return;
+    this.panels[space.id] = now;
+    localStorage.setItem("panels", JSON.stringify(this.panels));
+  }
+
+  // A row of a popup menu.
+  row(id, icon, text, action, extra) {
+    const t = theme();
+    return h_flex().id(id).h(31).px(8).gap(9).rounded(7).items_center().text_color(t.foreground).hover((s) => s.bg(t.hover))
+      .on_click(() => { closeOverlay(props().overlay); action(); })
+      .child(icon).child(div().flex_1().min_w(0).truncate().child(text)).when(Boolean(extra), (el) => el.child(extra));
+  }
+
+  tabMenu() {
+    const t = theme();
+    const p = props();
+    const space = spaces().find((s) => s.id === p.space);
+    const pinned = pins().includes(p.id);
+    const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(t.muted);
+    return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .child(this.row("pin", icon(pinned ? "pin-off" : "pin"), pinned ? "Unpin tab" : "Pin tab", () => space && setPinned(space, p.id, !pinned)))
+      .child(this.row("rename", icon("square-pen"), "Rename", () => run("tab.rename", { id: p.id })))
+      .child(this.row("new", icon("plus"), "New tab", () => run("tab.new", { space: p.space })))
+      .child(div().mx(7).my(4).h(1).bg(t.border))
+      .child(this.row("close", icon("x"), "Close", () => run("tab.close", { id: p.id })));
+  }
+
+  spacesMenu() {
+    const t = theme();
+    const all = spaces();
+    const list = all.map((s) => this.row(`space-${s.id}`, div().size(9).flex_none().rounded(5).bg(spaceColor(t, s)), s.name, () => run("space.select", { id: s.id }),
+      h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
+        .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
+        .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected)));
+    return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .child(v_flex().id("space-list").max_h(380).overflow_y_scrollbar().children(list))
+      .child(div().mx(7).my(4).h(1).bg(t.border))
+      .child(this.row("space-new", svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted), "New space", () => run("space.new")));
+  }
+
+  render() {
+    if (this.popup === "tab") return this.tabMenu();
+    if (this.popup === "spaces") return this.spacesMenu();
+    const t = theme();
+    const all = spaces();
+    const space = all.find((p) => p.active);
+    const grouped = mode() === "groups";
+    const pinned = pins();
+    const stop = (_e, cx) => cx.stop_propagation();
+    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click(action).child(label);
+
+    // The active space's tabs, pinned first (each group in the tab order).
+    const tabs = space?.tabs ?? [];
+    const shown = [...tabs.filter((c) => pinned.includes(c.id)), ...tabs.filter((c) => !pinned.includes(c.id))];
+    const color = space ? spaceColor(t, space) : t.border;
+    const item = (c) => {
+      const lead = panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
+      const program = lead?.program;
+      const name = label(c, lead);
+      const pin = pinned.includes(c.id);
+      return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().text_size(12.8)
+        // A pinned tab keeps its full width; the others start at 170 and shrink to 96 before the strip scrolls.
+        .when(pin, (el) => el.flex_none())
+        .when(!pin, (el) => el.w(170).min_w(96).flex_shrink_1())
+        .border(1).border_color(c.active ? color : grouped ? tint(color, 0x55) : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
+        .hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
+        .on_mouse_up("left", () => {
+          const from = this.pressed; this.pressed = null;
+          // Dragging reorders within the pinned tabs or within the others, never across.
+          if (from !== null && from !== c.id) {
+            if (pinned.includes(from) === pin) run("tab.move", { id: from, index: tabs.findIndex((x) => x.id === c.id) + 1 });
+          } else run("tab.select", { id: c.id });
+        })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 200, props: { popup: "tab", id: c.id, space: space.id } }); })
+        .when(pin, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(11).flex_none().text_color(t.dim)))
+        .when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none()))
+        .child(div().flex_1().min_w(0).when(pin, (el) => el.flex_none().max_w(170)).truncate().child(c.zoomed ? `${name} Z` : name))
+        .when(c.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(c.status === "blocked" || c.status === "done", (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[c.status])))
+        .when(c.active && !pin, (el) => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
+    };
+
+    // The group label of a space: solid when it is the shown one, a tint with a count when collapsed.
+    const chip = (s) => {
+      const c = spaceColor(t, s);
+      return h_flex().id(`group-${s.id}`).h(24).px(9).gap(6).rounded(6).items_center().flex_none().text_size(12).font_semibold()
+        .bg(s.active ? c : tint(c, 0x40)).text_color(s.active ? "#ffffff" : t.foreground).hover((e) => e.bg(s.active ? c : tint(c, 0x66)))
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (e.click_count === 2) run("space.rename", { id: s.id }); else if (!s.active) run("space.select", { id: s.id }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "space", target: { id: s.id } } }); })
+        .child(div().max_w(140).truncate().child(s.name))
+        .when(!s.active && (s.status === "blocked" || s.status === "done"), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[s.status])))
+        .when(!s.active, (el) => el.child(div().text_size(11).font_normal().text_color(t.muted).child(`${s.tabs.length}`)));
+    };
+
+    // The strip's children, and where the active tab is among them (scroll_to_item counts children).
+    const kids = [];
+    let activeKid = -1;
+    const addTabs = () => {
+      const lastPinned = shown.filter((c) => pinned.includes(c.id)).length;
+      shown.forEach((c, i) => {
+        if (c.active) activeKid = kids.length;
+        kids.push(item(c));
+        if (lastPinned && i === lastPinned - 1 && i < shown.length - 1) kids.push(div().id("pin-divider").w(1).h(16).flex_none().mx(2).bg(t.border));
+      });
+    };
+    if (grouped) {
+      for (const s of all) {
+        kids.push(chip(s));
+        if (s.active) addTabs();
+        kids.push(div().id(`gap-${s.id}`).w(4).flex_none());
+      }
+      kids.push(button("space-new", "+", () => run("space.new")));
+    } else addTabs();
+
+    const key = `${activeKid}:${shown.find((c) => c.active)?.id}:${space?.id}:${grouped}`;
+    if (key !== this.selected) { this.selected = key; if (activeKid >= 0) this.scroll.scroll_to_item(activeKid); }
+
+    const root = layout(), w = window();
+    // Room for the macOS window buttons at the left, now that no sidebar sits beside the bar.
+    const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
+      ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom)
+      : 10;
+    const panel = find(root, "panel"), body = find(root, "panel-body");
+    const enabled = ["files", "agents"];
+    this.syncPanel(space, panel, body, enabled);
+    const panelButton = (id, text, icon) => {
+      const on = panel && !panel.hidden && body?.active === id;
+      return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+        .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+        .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+        .on_click(() => {
+          if (on) run("layout.hide", { id: "panel" });
+          else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+        }).child(svg(icon).size(14)).child(text);
+    };
+    const switcher = h_flex().id("space-switcher").h(26).px(8).gap(7).flex_none().items_center().rounded(6).text_size(12.8).bg(t.raised).text_color(t.foreground)
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
+      .on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, props: { popup: "spaces" } }))
+      .child(div().size(9).flex_none().rounded(5).bg(color))
+      .child(div().max_w(180).truncate().child(space?.name ?? "No space"))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.dim));
+
+    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(6).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .on_mouse_up("left", () => { this.pressed = null; })
+      .when(!grouped, (el) => el.child(switcher))
+      .child(h_flex().id("tab-scroll").flex_1().min_w(120).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
+        .on_size_change((_size, cx) => { if (activeKid >= 0) { this.scroll.scroll_to_item(activeKid); cx.notify(); } })
+        .children(kids))
+      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })))
+      .child(button("goto", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" })))
+      .when(enabled.includes("files"), (el) => el.child(panelButton("files", "Files", "mods/files/file.svg")))
+      .when(enabled.includes("agents"), (el) => el.child(panelButton("agents", "Agents", "icons/agent.svg")))
+      .when(w?.buttons, (el) => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+        .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
+        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+  }
+}
