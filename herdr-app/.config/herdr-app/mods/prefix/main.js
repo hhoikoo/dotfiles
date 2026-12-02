@@ -1,10 +1,8 @@
-// A tmux style prefix. keys.json binds ctrl-a to mod.open:prefix, which opens this small popup
-// as the "armed" marker. The next key runs one action, Escape or one second cancels, and
-// ctrl-a again types ctrl-a into the program. Keys are also accepted as the mod command
-// "prefix.key:<key>" so the table below can be driven without a keyboard.
+// A tmux style prefix. keys.json binds ctrl-a to mod.open:prefix, which opens this small popup as the "armed" marker. The next key runs one action from TABLE, Escape or one second cancels, and ctrl-a again types ctrl-a into the program.
+// A key also arrives as the mod command "prefix.key:<key>", so the table can be driven without a keyboard.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, hc, props, closeOverlay, focused, theme, nextCommand } from "herdr";
+import { run, hc, props, closeOverlay, focused, theme, nextCommand, checking } from "herdr";
 
 const TIMEOUT_MS = 1000;
 const MODIFIER_KEYS = new Set(["shift", "control", "alt", "platform", "function", "capslock"]);
@@ -35,6 +33,7 @@ export default class Prefix extends View {
   init(_props, cx) {
     this.done = false;
     this.handle = cx.focus_handle();
+    if (checking()) return;
     this.handle.focus();
     cx.timer.after(60, () => this.handle.focus());
     cx.timer.after(TIMEOUT_MS, () => this.finish(null));

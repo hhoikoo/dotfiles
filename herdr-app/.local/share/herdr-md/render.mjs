@@ -54,7 +54,6 @@ function readSource({ machine, file }) {
   return fs.readFileSync(file, "utf8");
 }
 
-
 const deps = {};
 function markdownIt(withMath) {
   const key = withMath ? "math" : "plain";
@@ -187,15 +186,15 @@ async function renderFile(params, getBrowser) {
   fs.writeFileSync(path.join(out, htmlName), html);
   fs.writeFileSync(manifestPath, manifest);
 
-// Drop older renders: any other render of this file, then the oldest beyond KEEP_RENDERS.
-const renders = fs.readdirSync(out).filter((n) => n.endsWith(".json") && n !== `${hash}.json`);
-const stale = renders.filter((n) => n.startsWith(`${sourceKey}-`));
-const rest = renders.filter((n) => !n.startsWith(`${sourceKey}-`)).map((n) => ({ n, t: fs.statSync(path.join(out, n)).mtimeMs })).sort((a, b) => a.t - b.t);
-for (const n of [...stale, ...rest.slice(0, Math.max(0, rest.length - KEEP_RENDERS + 1)).map((r) => r.n)]) {
-  const id = n.slice(0, -5);
-  for (const f of fs.readdirSync(out)) if (f === n || f.startsWith(`${id}-`) || f.startsWith(`${id}.`)) fs.rmSync(path.join(out, f), { force: true });
-}
-return manifest;
+  // Drop older renders: any other render of this file, then the oldest beyond KEEP_RENDERS.
+  const renders = fs.readdirSync(out).filter((n) => n.endsWith(".json") && n !== `${hash}.json`);
+  const stale = renders.filter((n) => n.startsWith(`${sourceKey}-`));
+  const rest = renders.filter((n) => !n.startsWith(`${sourceKey}-`)).map((n) => ({ n, t: fs.statSync(path.join(out, n)).mtimeMs })).sort((a, b) => a.t - b.t);
+  for (const n of [...stale, ...rest.slice(0, Math.max(0, rest.length - KEEP_RENDERS + 1)).map((r) => r.n)]) {
+    const id = n.slice(0, -5);
+    for (const f of fs.readdirSync(out)) if (f === n || f.startsWith(`${id}-`) || f.startsWith(`${id}.`)) fs.rmSync(path.join(out, f), { force: true });
+  }
+  return manifest;
 }
 
 function normalize(p) {
