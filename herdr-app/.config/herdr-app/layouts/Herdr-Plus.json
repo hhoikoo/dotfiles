@@ -129,13 +129,6 @@
                       "content": {
                         "mod": "agents-panel"
                       }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes"
-                      }
                     }
                   ],
                   "active": "files"
