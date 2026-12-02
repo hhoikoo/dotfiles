@@ -24,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const VERSION = "5";
+const VERSION = "6";
 const IDLE_MS = 180000;
 const STRIP_HEIGHT = 1500; // css px per image
 const MAX_STRIPS = 60;
@@ -146,7 +146,7 @@ async function shoot(browser, htmlFile, width, hash) {
       Array.from({ length: count }, async (_, i) => {
         const y = i * STRIP_HEIGHT;
         const height = Math.min(STRIP_HEIGHT, total - y);
-        const { data } = await client.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true, captureBeyondViewport: true, clip: { x: 0, y, width, height, scale: 1 } });
+        const { data } = await client.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true, captureBeyondViewport: true, clip: { x: 0, y, width, height, scale: 2 } });
         return { name: `${hash}-${i + 1}.png`, height, buf: Buffer.from(data, "base64") };
       }),
     );
