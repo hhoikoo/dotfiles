@@ -5,7 +5,7 @@
 //   any other file, with or without :line or #L5   the file-view mod in a pane beside the terminal, at that line (Markdown opens in Preview)
 //   anything else (no path resolved)   "pass": Herdr's default opener
 // Files on another machine are read there by the views, through herdr-core.
-import { run, exec, window, notify } from "herdr";
+import { run, exec, window, notify, panes } from "herdr";
 
 function absolute(link, source) {
   if (link.path) return link.path;
@@ -42,6 +42,24 @@ async function isFolder(path) {
   }
 }
 
+const sleep = (seconds) => exec("sleep", [seconds]);
+
+// Opens file-view beside the clicked terminal and names the new pane after the file (and line), since the pane header shows the mod name otherwise.
+// run() returns no pane id, so the new pane is the file-view pane that was not there before the split.
+async function openFileView(source, file, machine, line) {
+  const known = new Set(panes().filter((p) => p.mod === "file-view").map((p) => p.pane));
+  run("pane.split", { direction: "right", pane: source.pane, mod: "file-view", props: { file, machine, line } });
+  const name = `${file.split("/").pop()}${line != null ? `:${line}` : ""}`;
+  for (let i = 0; i < 20; i++) {
+    const fresh = panes().find((p) => p.mod === "file-view" && !known.has(p.pane));
+    if (fresh) {
+      run("pane.rename", { pane: fresh.pane, name });
+      return;
+    }
+    await sleep("0.05");
+  }
+}
+
 export async function handleLink({ link, source }) {
   if (link.kind === "url") {
     await openSystem(link.url ?? link.raw);
@@ -54,6 +72,6 @@ export async function handleLink({ link, source }) {
     await openSystem(file);
     return "handled";
   }
-  run("pane.split", { direction: "right", pane: source.pane, mod: "file-view", props: { file, machine, line: link.line ?? null } });
+  await openFileView(source, file, machine, link.line ?? null);
   return "handled";
 }

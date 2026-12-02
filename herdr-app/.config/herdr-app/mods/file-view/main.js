@@ -1,17 +1,19 @@
 // File view for every file Cmd-click opens. props: { file, machine?, line? }. Source mode is Herdr's editor (the file's language, line numbers, cursor at `line`),
-// saved with cmd-s through keys.json "mod:file-view", with Show in Finder. A Markdown file opens in Preview, where the renderer in ~/.local/share/herdr-md turns it
+// saved with cmd-s through keys.json "mod:file-view", with Show in Finder. A Markdown file opens in Preview (or the last mode: Text is Herdr's native selectable Markdown view, which draws no images, so math and Mermaid show as code), where the renderer in ~/.local/share/herdr-md turns it
 // into PNG strips at the pane's width (markdown-it, GitHub styles, Mermaid, KaTeX, headless Chrome kept alive in a render server the mod starts on first use) shown in a
-// scrollable column, and the bar has a button that switches between Preview and Source plus "Open in browser". Every other file opens in source. Files on another machine are read only.
+// scrollable column, and the bar has a button that goes to the next mode (Preview, Text, Source) plus "Open in browser". Every other file opens in source. Files on another machine are read only.
 //
 // Herdr shows images only from inside the mod's own folder and reloads the mod on every write
 // there. The renderer therefore writes only when the content hash changes, and init() runs it on
 // every load: a reload after a write finds the manifest and writes nothing. Because a write
 // restarts the mod, the mode, width and cursor are kept in localStorage and restored by init().
 import { View, div, image } from "gpui-kit";
-import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
-import { exec, home, appHome, props, settings, theme, checking, window, readTextFile, writeTextFile, nextCommand } from "herdr";
+import { h_flex, v_flex, Editor, EditorState, TextView } from "gpui-base";
+import { run, exec, home, appHome, props, settings, theme, checking, window, readTextFile, writeTextFile, nextCommand } from "herdr";
 
 const MOD = "file-view";
+const LABEL = { view: "Preview", text: "Text", source: "Source" };
+const MODES = ["view", "text", "source"];
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 const LANG = { js: "js", mjs: "js", cjs: "js", jsx: "js", ts: "js", tsx: "js", json: "json", py: "python", rs: "rust", go: "go", sh: "bash", bash: "bash", zsh: "bash", md: "markdown", markdown: "markdown", mdx: "markdown", toml: "yaml", yml: "yaml", yaml: "yaml", lua: "lua", css: "css", html: "html" };
 const MAC = () => window()?.platform === "macos";
@@ -60,7 +62,7 @@ export default class FileView extends View {
     }
     const saved = load(file);
     // A Markdown file opens in Preview unless a line was asked for or the last visit ended in Source; any other file is always source.
-    this.mode = !this.markdown || this.line != null || saved.mode === "source" ? "source" : "view";
+    this.mode = !this.markdown || this.line != null ? "source" : MODES.includes(saved.mode) ? saved.mode : "view";
     this.width = saved.width ?? null;
     this.started = !this.markdown || this.width != null;
     cx.spawn(async (cx) => {
@@ -69,12 +71,14 @@ export default class FileView extends View {
         if (command === "save") await this.save(cx);
         else if (command === "source") await this.setMode("source", cx);
         else if (command === "view") await this.setMode("view", cx);
-        else if (command === "toggle") await this.setMode(this.mode === "source" ? "view" : "source", cx);
+        else if (command === "text") await this.setMode("text", cx);
+        else if (command === "toggle") await this.setMode(this.nextMode(), cx);
       }
     });
     cx.spawn(async (cx) => {
       if (this.markdown && this.width != null) await this.renderDoc(this.width);
       if (this.mode === "source") await this.openSource(this.line != null ? null : saved.cursor);
+      if (this.mode === "text") await this.openText();
       cx.notify();
     });
   }
@@ -154,12 +158,40 @@ export default class FileView extends View {
     }
   }
 
+  // Preview (images), Text (native, selectable) and Source, in that order; the button names the mode it leads to.
+  nextMode() {
+    return MODES[(MODES.indexOf(this.mode) + 1) % MODES.length];
+  }
+
+  // The text for the native view: the file as Markdown, with $$ blocks shown as code since the native view has no math.
+  async openText() {
+    try {
+      const text = this.editor ? this.editor.value() : await readTextFile(this.file, { on: this.machine });
+      if (text == null) throw new Error("File not found.");
+      this.text = text;
+    } catch (e) {
+      this.message = String(e?.message ?? e);
+    }
+  }
+
+  // The native view draws no images, math or Mermaid, so math blocks go in as code blocks (Mermaid already is one).
+  nativeText() {
+    return this.text.replace(/^\$\$[ \t]*\n?([\s\S]*?)\n?\$\$[ \t]*$/gm, "```math\n$1\n```");
+  }
+
   async setMode(mode, cx) {
-    if (mode === "view" && !this.markdown) return;
+    if (!this.markdown && mode !== "source") return;
     this.mode = mode;
     store(this.file, { mode });
     if (mode === "source") await this.openSource(load(this.file).cursor);
     else this.editor?.blur();
+    if (mode === "text") await this.openText();
+    if (mode === "view" && this.paneWidth && this.paneWidth !== this.width) {
+      this.width = this.paneWidth;
+      store(this.file, { width: this.width });
+      cx.notify();
+      await this.renderDoc(this.width);
+    }
     cx.notify();
   }
 
@@ -170,6 +202,7 @@ export default class FileView extends View {
     try {
       if (text !== this.original) await writeTextFile(this.file, text, this.original);
       this.original = text;
+      this.text = text;
       this.dirty = false;
       this.message = "Saved";
       store(this.file, { cursor: this.editor.selected_range().start });
@@ -240,6 +273,7 @@ export default class FileView extends View {
     const t = theme();
     const s = this.state;
     const source = this.mode === "source";
+    const text = this.mode === "text";
     const name = (props()?.file ?? "").split("/").pop();
     const line = props()?.line;
     const bar = h_flex()
@@ -255,13 +289,30 @@ export default class FileView extends View {
       .text_size(12)
       .child(div().flex_1().truncate().text_color(t.muted).child(`${name}${source && line ? `:${line}` : ""}${this.dirty ? " (modified)" : ""}${this.message ? `  ${this.message}` : ""}`))
       .when(source && !this.machine, (el) => el.child(this.button("fv-save", "Save", (_e, cx) => this.save(cx))))
-      .when(this.markdown, (el) => el.child(this.button("fv-mode", source ? "Preview" : "Source", (_e, cx) => this.setMode(source ? "view" : "source", cx))))
+      .when(this.markdown, (el) => el.child(this.button("fv-mode", LABEL[this.nextMode()], (_e, cx) => this.setMode(this.nextMode(), cx))))
       .when(!this.machine, (el) => el.child(this.button("fv-finder", "Show in Finder", () => this.showInFinder())))
       .when(this.markdown, (el) => el.child(this.button("fv-browser", "Open in browser", () => this.openInBrowser())));
     let body;
     if (source && this.editor) {
       body = div().id("fv-source").flex_1().min_h(0).child(Editor.new(this.editor).size_full());
-    } else if (!source && s.kind === "ready") {
+    } else if (text && this.text != null) {
+      body = div()
+        .id("fv-text")
+        .flex_1()
+        .min_h(0)
+        .p(16)
+        .text_color(t.foreground)
+        .text_size(14)
+        .child(
+          TextView.markdown("fv-text-view", this.nativeText())
+            .selectable(true)
+            .scrollable(true)
+            .size_full()
+            .on_link_click((url) => {
+              if (/^https?:\/\//.test(url)) exec(MAC() ? "open" : "xdg-open", [url]);
+            }),
+        );
+    } else if (this.mode === "view" && s.kind === "ready") {
       body = v_flex()
         .id("fv-pages")
         .flex_1()
@@ -270,8 +321,8 @@ export default class FileView extends View {
         .items_start()
         .children(s.pages.map((p, i) => image(`mods/${MOD}/${p}`).w(s.width).h(s.heights[i]).flex_none()));
     } else {
-      const failed = s.kind === "error" || (source && this.message);
-      body = div().flex_1().p(16).text_size(13).text_color(failed ? t.blocked : t.muted).child(source && !this.editor ? this.message || "Loading..." : s.kind === "error" ? s.message : "Rendering...");
+      const failed = (s.kind === "error" && this.mode === "view") || ((source || text) && this.message);
+      body = div().flex_1().p(16).text_size(13).text_color(failed ? t.blocked : t.muted).child(source || text ? this.message || "Loading..." : s.kind === "error" ? s.message : "Rendering...");
     }
     return v_flex()
       .id("fv-root")

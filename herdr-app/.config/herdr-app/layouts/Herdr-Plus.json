@@ -185,7 +185,7 @@
     16
   ],
   "link_handlers": [
-    "open-link"
+    "links"
   ],
   "theme": "jellybeans"
 }
