@@ -1,6 +1,7 @@
 // The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, the space dropdown (a colour dot, the current space's name and a chevron; its popup lists the spaces and New space), the shown space's tabs, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits in the strip, directly right of the last tab of the shown space. The bar has no new space button: New space is the last row of the dropdown, and the space.new command is in the command palette.
 // Each space has one colour, shown by the dropdown dot, the spaces popup and the active tab's border through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 18 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready).
 // The colour can be picked in two places, both through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` (so it wins over the automatic choice and Herdr's own views agree): the colour dot of each row in the spaces popup opens a row of the 18 palette colours under that row, and the top of the tab right click menu shows the same dots for the tab's space, the current colour ringed. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 20 px inside a 28 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
+// A tab can be put away (right click menu, Put away, tab.settle; not offered for the last unsettled tab of its space, which would leave the strip empty): it keeps running and leaves the strip, and after the + a chip `N away` appears while the shown space has settled tabs. The chip opens a popup (props { popup: "away" }) listing them with icon, name and status; a click runs tab.unsettle and tab.select. Herdr brings a settled tab back by itself when an agent in it needs the person. The order reconcile and the drag index work on the unsettled tabs only, because tab.move and Cmd+N count positions among them. Pinned tabs can be put away too and stay pinned.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
@@ -83,6 +84,9 @@ function setPinned(_space, id, on) {
   setShared("topbar.pins", on ? [...rest, id] : rest);
 }
 
+// The label and lead pane of a tab, for the list of tabs put away.
+const leadOf = (c) => panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
+
 // The tabs in the order the bar shows them: pinned first, each group in tab order.
 const shownOrder = (tabs, pinned) => [...tabs.filter((c) => pinned.includes(c.id)), ...tabs.filter((c) => !pinned.includes(c.id))];
 
@@ -111,7 +115,8 @@ export default class TopBar extends View {
       // A release outside the bar never reaches the mod, so a press older than 3 s is dropped.
       if (this.pressed !== null && Date.now() - (this.pressedAt ?? 0) > 3000) this.pressed = null;
       if (this.pressed !== null) return;
-      const tabs = spaces().find((p) => p.active)?.tabs ?? [];
+      // Settled tabs are left out: tab.move counts positions among the unsettled tabs, as Cmd+N does.
+      const tabs = (spaces().find((p) => p.active)?.tabs ?? []).filter((c) => !c.settled);
       const want = shownOrder(tabs, pins());
       const at = want.findIndex((c, i) => c.id !== tabs[i].id);
       if (at < 0) { this.moved = null; return; }
@@ -192,14 +197,35 @@ export default class TopBar extends View {
     const pinned = pins().includes(p.id);
     const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(t.muted);
     const pick = (hex) => { closeOverlay(p.overlay); if (space) setSpaceColor(space.id, hex); };
+    // Put away is not offered for the last tab left in the strip, which would leave it empty.
+    const canAway = (space?.tabs ?? []).filter((c) => !c.settled).length > 1;
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .child(div().px(5).pt(4).pb(2).child(this.swatches(t, space ? spaceColor(t, space) : null, pick)))
       .child(div().mx(7).my(4).h(1).bg(t.border))
       .child(this.row("pin", icon(pinned ? "pin-off" : "pin"), pinned ? "Unpin tab" : "Pin tab", () => space && setPinned(space, p.id, !pinned)))
+      .when(canAway, (el) => el.child(this.row("away", icon("archive"), "Put away", () => run("tab.settle", { id: p.id }))))
       .child(this.row("rename", icon("square-pen"), "Rename", () => run("tab.rename", { id: p.id })))
       .child(this.row("new", icon("plus"), "New tab", () => run("tab.new", { space: p.space })))
       .child(div().mx(7).my(4).h(1).bg(t.border))
       .child(this.row("close", icon("x"), "Close", () => run("tab.close", { id: p.id })));
+  }
+
+  // The tabs put away in a space: a click brings one back (tab.unsettle) and shows it.
+  awayMenu() {
+    const t = theme();
+    const space = spaces().find((s) => s.id === props().space);
+    const rows = (space?.tabs ?? []).filter((c) => c.settled).map((c) => {
+      const lead = leadOf(c), program = lead?.program;
+      return this.row(`away-${c.id}`, program?.icon ? (program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none()) : div().size(14).flex_none(),
+        label(c, lead), () => { run("tab.unsettle", { id: c.id }); run("tab.select", { id: c.id }); },
+        h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
+          .when(c.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)))
+          .when(c.status === "blocked" || c.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[c.status])))
+          .child(c.status ?? "idle"));
+    });
+    return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .child(div().px(8).pt(4).pb(3).text_size(11).text_color(t.dim).child("Put away"))
+      .child(v_flex().id("away-list").max_h(380).overflow_y_scrollbar().children(rows));
   }
 
   spacesMenu() {
@@ -229,6 +255,7 @@ export default class TopBar extends View {
   render() {
     if (this.popup === "tab") return this.tabMenu();
     if (this.popup === "spaces") return this.spacesMenu();
+    if (this.popup === "away") return this.awayMenu();
     const t = theme();
     const space = spaces().find((p) => p.active);
     const pinned = pins();
@@ -237,11 +264,13 @@ export default class TopBar extends View {
       .on_mouse_down("left", stop).on_click(action).child(label);
 
     // The active space's tabs, pinned first (each group in the tab order).
-    const tabs = space?.tabs ?? [];
+    // Tabs put away leave the strip; the chip after the + lists them.
+    const away = (space?.tabs ?? []).filter((c) => c.settled);
+    const tabs = (space?.tabs ?? []).filter((c) => !c.settled);
     const shown = shownOrder(tabs, pinned);
     const color = space ? spaceColor(t, space) : t.border;
     const item = (c) => {
-      const lead = panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
+      const lead = leadOf(c);
       const program = lead?.program;
       const name = label(c, lead);
       const pin = pinned.includes(c.id);
@@ -278,6 +307,9 @@ export default class TopBar extends View {
       if (lastPinned && i === lastPinned - 1 && i < shown.length - 1) kids.push(div().id("pin-divider").w(1).h(16).flex_none().mx(2).bg(t.border));
     });
     kids.push(button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })).tooltip("New tab"));
+    if (away.length) kids.push(h_flex().id("away-chip").h(22).px(8).flex_none().items_center().rounded(11).text_size(11.5).bg(t.raised).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, props: { popup: "away", space: space.id } }))
+      .tooltip("Tabs put away").child(`${away.length} away`));
 
     const key = `${activeKid}:${shown.find((c) => c.active)?.id}:${space?.id}`;
     if (key !== this.selected) { this.selected = key; if (activeKid >= 0) this.scroll.scroll_to_item(activeKid); }
