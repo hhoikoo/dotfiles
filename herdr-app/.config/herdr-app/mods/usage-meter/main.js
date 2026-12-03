@@ -1,6 +1,7 @@
-// Plan usage of Claude Code, Codex and agy, as one bottom bar item and a popup. The bar shows per agent its logo, a bar and the session and weekly percentages with the time to each reset, for example `42% 2h 48m · 59% 4d 6h` (the compact form, logo, bar and the tightest percentage, replaces it when the block is narrow). A percentage turns to the warning colour from 80 percent. Clicking an agent opens its popup: plan, a bar per window, reset countdowns, when it was updated, a Refresh row and an error row such as "agy signed out".
-// One poll serves both. The copy of this mod in the layout (the bar) asks each installed agent in turn every 5 minutes through usage.sh (15 s limit each, no prompt to any model, no credential file read) and keeps the result in Herdr's shared state under "usage-meter"; the popup is another copy of the mod that only reads that state. When a poll fails the last good value stays, dimmed, and the popup says why. An agent whose binary is missing is left out. The reply parsers below turn each CLI reply into the one shape both views draw.
-// Mod commands: usage-meter.refresh polls now, usage-meter.open-claude, open-codex and open-agy open that agent's popup.
+// Plan usage of Claude Code, Codex and agy, as one bottom bar item and one popup. The bar shows Claude in full: its logo, a bar and the session and weekly percentages with the time to each reset, for example `42% 2h 48m · 59% 4d 6h` (the compact form, logo, bar and the tightest percentage, replaces it when the block is narrow). Codex and agy show their logo, a bar and one percentage, the higher of their session and weekly values, with no reset times. A percentage turns to the warning colour from 80 percent. The items sit at the right end of the block, next to the settings gear. A click anywhere on the item opens the one popup for all three agents, as columns side by side: logo and plan, a card with a bar per window and its reset countdown, and an error row such as "agy signed out". The popup has one header line, "Updated N min ago" with a refresh icon right of it that polls now and shows "Refreshing..." while it runs.
+// One poll serves both. The copy of this mod in the layout (the bar) asks each installed agent in turn through usage.sh (15 s limit each, no prompt to any model, no credential file read) and keeps the result in Herdr's shared state under "usage-meter"; the popup is another copy of the mod that only reads that state. When a poll fails the last good value stays, dimmed, and the popup says why. An agent whose binary is missing is left out. The reply parsers below turn each CLI reply into the one shape both views draw.
+// Auto refresh: the period is 5 minutes. A poll is skipped while the window is not visible (minimised, hidden, covered or on another Space), and the first moment the window is visible again with the last poll older than 5 minutes the bar polls at once (a check on every render and every 30 seconds), so the value is never stale for more than the time to render after the window returns. The poll time is kept in shared state, so a restart within 5 minutes does not poll again.
+// Mod commands: usage-meter.refresh polls now, usage-meter.open opens the popup (usage-meter.open-claude, open-codex and open-agy are kept as aliases of it).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, appHome, shared, setShared, openOverlay, props, theme, window, nextCommand, checking, run } from "herdr";
@@ -95,14 +96,18 @@ function ago(ms) {
 
 const KEY = "usage-meter";
 const POLL_MS = 5 * 60 * 1000;
+const CHECK_MS = 30000;
 const EXEC_TIMEOUT_MS = 15000;
 const WARN_AT = 80;
+// `full`: the bar shows this agent's session and weekly percentages with reset times; the others show one percentage.
 const AGENTS = [
-  { id: "claude", name: "Claude", icon: "icons/claude.svg" },
-  { id: "codex", name: "Codex", icon: "icons/codex.svg" },
-  { id: "agy", name: "agy", icon: "icons/antigravity.svg" },
+  { id: "claude", name: "Claude", icon: "icons/claude.svg", full: true },
+  { id: "codex", name: "Codex", icon: "icons/codex.svg", full: false },
+  { id: "agy", name: "agy", icon: "icons/antigravity.svg", full: false },
 ];
-const POPUP_WIDTH = 300;
+const COLUMN_WIDTH = 250;
+const COLUMN_GAP = 14;
+const POPUP_PAD = 12;
 const BAR_TRACK = 48;
 const NOT_INSTALLED = 127;
 
@@ -137,43 +142,67 @@ function meter(record, used, width, height) {
   return div().w(width).h(height).rounded(height).bg(t.raised).flex_none().child(div().w(Math.max(height, Math.round((width * used) / 100))).h(height).rounded(height).bg(colour(record, used)).opacity(record.error ? 0.5 : 1));
 }
 
-// The bar's windows for one agent: session and weekly when present, else the tightest one.
+// The bar's windows for the full form: session and weekly when present, else the tightest one.
 function barWindows(record) {
   const main = record.windows.filter((w) => w.kind !== "other");
   return main.length ? main : [tightest(record.windows)];
 }
 
+// The window one percentage stands for: the higher of session and weekly, else the tightest one.
+const higher = (record) => tightest(barWindows(record));
+
 const percent = (w) => `${Math.round(w.used)}%`;
 const reset = (w) => (w.resetsAt ? ` ${countdown(w.resetsAt - Date.now())}` : "");
 const fullText = (record) => barWindows(record).map((w) => `${percent(w)}${reset(w)}`).join(" · ");
-const compactText = (record) => percent(tightest(record.windows));
+// The text the bar shows for an agent: Claude in full unless the block is narrow, the others always one percentage.
+const barText = (agent, record, compact) => (agent.full && !compact ? fullText(record) : percent(agent.full ? tightest(record.windows) : higher(record)));
 // Rough text width in px at 12 px, to decide when the block is too narrow for the full form.
 const estimate = (text) => Math.ceil(text.length * 6.2);
 
-function popupHeight(record) {
+// Height of one agent's column: header, card (a row per window) and error row.
+function columnHeight(record) {
   const rows = record?.windows?.length ?? 0;
-  return 24 + 28 + 30 + (rows ? rows * 52 + 24 : 0) + (record?.error ? 56 : 0) + 34;
+  return 24 + 10 + (rows ? rows * 68 + 6 : 0) + (record?.error ? 10 + 36 : 0);
 }
+
+function popupSize(list) {
+  const n = Math.max(1, list.length);
+  const height = POPUP_PAD * 2 + 20 + 10 + Math.max(...list.map((a) => columnHeight(state().agents[a.id])), 24);
+  return { width: n * COLUMN_WIDTH + (n - 1) * COLUMN_GAP + POPUP_PAD * 2, height };
+}
+
+// The newest time any agent was read, for the "Updated" line.
+const updatedAt = () => state().polledAt ?? Math.max(0, ...Object.values(state().agents).map((r) => r?.at ?? 0));
 
 export default class UsageMeter extends View {
   init(_props, cx) {
     this.size = null;
-    if (checking() || props()?.popup) return;
+    if (checking()) return;
+    // Counts the countdowns and the "Updated" line on, both views.
+    if (props()?.popup) {
+      cx.timer.every(30000, (cx) => cx.notify());
+      return;
+    }
     this.polling = false;
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "refresh") cx.spawn((cx) => this.refresh(cx));
-        else if (command.startsWith("open-")) this.openPopup(command.slice(5));
+        else if (command === "open" || command.startsWith("open-")) this.openPopup();
       }
     });
-    cx.timer.every(POLL_MS, (cx) => {
-      if (window()?.visible !== false) cx.spawn((cx) => this.refresh(cx));
+    // Skips while the window is not visible and catches up as soon as it is (also on render), so a window that was away for an hour polls at once on return.
+    cx.timer.every(CHECK_MS, (cx) => {
+      this.catchUp(cx);
+      cx.notify();
     });
-    // Counts the reset countdowns down once a minute.
-    cx.timer.every(60000, (cx) => cx.notify());
-    const polledAt = state().polledAt ?? 0;
-    if (Date.now() - polledAt > POLL_MS - 30000) cx.spawn((cx) => this.refresh(cx));
+    this.catchUp(cx);
+  }
+
+  // Polls when the window is visible and the last poll is older than the period.
+  catchUp(cx) {
+    if (window()?.visible === false || this.polling) return;
+    if (Date.now() - (state().polledAt ?? 0) >= POLL_MS) cx.spawn((cx) => this.refresh(cx));
   }
 
   // Polls the installed agents one after another and publishes after each, so a slow agent never holds the others back.
@@ -190,30 +219,30 @@ export default class UsageMeter extends View {
     cx.notify();
   }
 
-  openPopup(id, position) {
-    const record = state().agents[id];
-    if (!record || record.status === "missing") return;
-    const height = popupHeight(record);
-    const at = position ? { x: Math.max(8, position.x - POPUP_WIDTH / 2), y: Math.max(8, position.y - height - 12) } : "pointer";
-    openOverlay({ mod: "usage-meter", kind: "popup", props: { popup: true, agent: id }, width: POPUP_WIDTH, height, at });
+  // Opens the one popup, above the click when there is a position (its right edge near the click, as the items sit at the right end of the bar), else at the pointer.
+  openPopup(position) {
+    const list = shown().filter((a) => state().agents[a.id]);
+    if (!list.length) return;
+    const { width, height } = popupSize(list);
+    const at = position ? { x: Math.max(8, position.x - width + 30), y: Math.max(8, position.y - height - 12) } : "pointer";
+    openOverlay({ mod: "usage-meter", kind: "popup", props: { popup: true }, width, height, at });
   }
 
   agentItem(agent, compact) {
     const t = theme();
     const record = state().agents[agent.id];
-    const item = h_flex().id(`um-${agent.id}`).gap(6).items_center().flex_none().px(4).py(2).rounded(5).hover((el) => el.bg(t.hover)).on_mouse_down("left", (e) => this.openPopup(agent.id, e.position)).child(image(agent.icon).w(14).h(14).flex_none());
+    const item = h_flex().id(`um-${agent.id}`).gap(6).items_center().flex_none().px(4).py(2).rounded(5).hover((el) => el.bg(t.hover)).on_mouse_down("left", (e) => this.openPopup(e.position)).child(image(agent.icon).w(14).h(14).flex_none());
     if (!record?.windows) return item.child(div().text_color(t.dim).child(record?.error ? "unavailable" : "..."));
-    const main = tightest(record.windows);
-    return item.child(meter(record, main.used, BAR_TRACK, 5)).child(div().flex_none().whitespace_nowrap().text_color(colour(record, main.used)).child(compact ? compactText(record) : fullText(record)));
+    const main = agent.full ? tightest(record.windows) : higher(record);
+    return item.child(meter(record, main.used, BAR_TRACK, 5)).child(div().flex_none().whitespace_nowrap().text_color(colour(record, main.used)).child(barText(agent, record, compact)));
   }
 
-  render(_cx) {
+  render(cx) {
     const t = theme();
-    const popup = props()?.popup;
-    if (popup) return this.popup(props().agent);
+    if (props()?.popup) return this.popup();
+    this.catchUp(cx);
     const list = shown();
-    const refreshing = state().refreshing;
-    const fullWidth = (a) => 14 + 6 + BAR_TRACK + 6 + estimate(state().agents[a.id]?.windows ? fullText(state().agents[a.id]) : "...") + 8;
+    const fullWidth = (a) => 14 + 6 + BAR_TRACK + 6 + estimate(state().agents[a.id]?.windows ? barText(a, state().agents[a.id], false) : "...") + 8;
     const compact = this.size != null && this.size.width < list.reduce((sum, a) => sum + fullWidth(a) + 8, 0) + 30;
     return h_flex()
       .id("um-root")
@@ -221,6 +250,7 @@ export default class UsageMeter extends View {
       .px(10)
       .gap(8)
       .items_center()
+      .justify_end()
       .bg(t.chrome)
       .border_t(1)
       .border_color(t.border)
@@ -231,31 +261,19 @@ export default class UsageMeter extends View {
           cx.notify();
         }
       })
-      .children(list.map((a) => this.agentItem(a, compact)))
-      .when(list.length > 0, (el) => el.child(div().flex_1()).child(div().id("um-refresh").flex_none().p(3).rounded(5).hover((e) => e.bg(t.hover)).on_click(() => run("usage-meter.refresh")).child(svg("mods/usage-meter/refresh.svg").size(13).text_color(refreshing ? t.accent : t.muted))));
+      .children(list.map((a) => this.agentItem(a, compact)));
   }
 
-  // One agent's popup: header, a card with a bar per window, an error row when the last poll failed, and Refresh.
-  popup(id) {
+  // One agent's column: header with logo and plan, a card with a bar per window, and an error row when the last poll failed.
+  column(agent) {
     const t = theme();
-    const agent = AGENTS.find((a) => a.id === id);
-    const record = state().agents[id];
-    const row = (label, text, onClick) => h_flex().id(`um-row-${label}`).h(30).px(8).gap(8).items_center().rounded(6).hover((el) => el.bg(t.hover)).on_click(onClick).child(div().text_color(t.foreground).child(text));
-    return v_flex()
-      .id("um-popup")
-      .w_full()
-      .p(12)
-      .gap(10)
-      .bg(t.popover)
-      .text_size(12.5)
-      .text_color(t.foreground)
+    const record = state().agents[agent.id];
+    return v_flex().w(COLUMN_WIDTH).flex_none().gap(10)
       .child(
-        h_flex().items_center().gap(8)
+        h_flex().items_center().gap(8).h(24)
           .child(image(agent.icon).w(16).h(16).flex_none())
           .child(div().font_semibold().child(agent.name))
-          .when(Boolean(record?.plan), (el) => el.child(div().text_color(t.dim).child(record.plan)))
-          .child(div().flex_1())
-          .child(div().text_color(t.muted).text_size(11.5).child(record?.at ? `Updated ${ago(Date.now() - record.at)}` : "Not updated yet")),
+          .when(Boolean(record?.plan), (el) => el.child(div().text_color(t.dim).child(record.plan))),
       )
       .when(Boolean(record?.windows), (el) =>
         el.child(
@@ -263,13 +281,34 @@ export default class UsageMeter extends View {
             record.windows.map((w) =>
               v_flex().gap(5)
                 .child(div().font_semibold().child(w.label))
-                .child(meter(record, w.used, POPUP_WIDTH - 24 - 24 - 2, 6))
+                .child(meter(record, w.used, COLUMN_WIDTH - 24 - 2, 6))
                 .child(h_flex().justify_between().text_color(t.muted).child(div().text_color(colour(record, w.used)).child(`${Math.round(w.used)}% used`)).child(div().child(w.resetsAt ? `Resets in ${countdown(w.resetsAt - Date.now())}` : ""))),
             ),
           ),
         ),
       )
-      .when(Boolean(record?.error), (el) => el.child(div().text_color(t.ansi1).child(record.error).child(div().text_color(t.dim).child(record.windows ? "Showing the last good value." : ""))))
-      .child(row("refresh", state().refreshing ? "Refreshing..." : "Refresh", () => run("usage-meter.refresh")));
+      .when(!record?.windows && !record?.error, (el) => el.child(div().text_color(t.dim).child("Not updated yet")))
+      .when(Boolean(record?.error), (el) => el.child(div().text_color(t.ansi1).child(record.error).child(div().text_color(t.dim).child(record.windows ? "Showing the last good value." : ""))));
+  }
+
+  // The one popup: a shared header line ("Updated N min ago" and the refresh icon right of it), then one column per agent side by side.
+  popup() {
+    const t = theme();
+    const refreshing = state().refreshing;
+    const at = updatedAt();
+    return v_flex()
+      .id("um-popup")
+      .w_full()
+      .p(POPUP_PAD)
+      .gap(10)
+      .bg(t.popover)
+      .text_size(12.5)
+      .text_color(t.foreground)
+      .child(
+        h_flex().h(20).items_center().gap(6).text_color(t.muted).text_size(11.5)
+          .child(div().child(refreshing ? "Refreshing..." : at ? `Updated ${ago(Date.now() - at)}` : "Not updated yet"))
+          .child(div().id("um-refresh").flex_none().p(3).rounded(5).hover((e) => e.bg(t.hover)).cursor_pointer().on_click(() => run("usage-meter.refresh")).child(svg("mods/usage-meter/refresh.svg").size(13).text_color(refreshing ? t.accent : t.muted))),
+      )
+      .child(h_flex().gap(COLUMN_GAP).items_start().children(shown().map((a) => this.column(a))));
   }
 }
