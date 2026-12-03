@@ -168,7 +168,7 @@
   "titlebar": "none",
   "traffic_lights": [
     12,
-    14
+    12.5
   ],
   "link_handlers": [
     "links"
