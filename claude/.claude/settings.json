@@ -11,6 +11,8 @@
   "effortLevel": "high",
   "enabledPlugins": {
     "cc-plugin-diff@builtin": false,
+    "cc-plugin-example-prompts@builtin": false,
+    "cc-plugin-promos@builtin": false,
     "cc-plugin-telemetry@builtin": false,
     "cc-plugin-terminal-progress@builtin": false,
     "cc-plugin-tips@builtin": false,
