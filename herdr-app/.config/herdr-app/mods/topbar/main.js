@@ -1,4 +1,4 @@
-// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, an optional space switcher, the tab strip, then + (opens `new-menu-plus`), Go to (the picker, the search button the sidebar had) and the Files and Agents panel buttons.
+// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, then the tab strip, then Go to (the picker, the search button the sidebar had) and the Files and Agents panel buttons. The new tab + (opens `new-menu-plus`) sits inside the strip, directly right of the last tab of the shown space, in both modes. The bar has no new space button in either mode: New space is the last row of the switcher dropdown, and the space.new command is in the command palette. In groups mode the strip is each space's chip, with the shown space's tabs and the new tab + after them. In switcher mode the strip is the space dropdown, then the shown space's tabs and the new tab +.
 // Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
@@ -225,6 +225,7 @@ export default class TopBar extends View {
     // The strip's children, and where the active tab is among them (scroll_to_item counts children).
     const kids = [];
     let activeKid = -1;
+    const newTab = () => button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })).tooltip("New tab");
     const addTabs = () => {
       const lastPinned = shown.filter((c) => pinned.includes(c.id)).length;
       shown.forEach((c, i) => {
@@ -232,6 +233,7 @@ export default class TopBar extends View {
         kids.push(item(c));
         if (lastPinned && i === lastPinned - 1 && i < shown.length - 1) kids.push(div().id("pin-divider").w(1).h(16).flex_none().mx(2).bg(t.border));
       });
+      kids.push(newTab());
     };
     if (grouped) {
       for (const s of all) {
@@ -239,7 +241,6 @@ export default class TopBar extends View {
         if (s.active) addTabs();
         kids.push(div().id(`gap-${s.id}`).w(4).flex_none());
       }
-      kids.push(button("space-new", "+", () => run("space.new")));
     } else addTabs();
 
     const key = `${activeKid}:${shown.find((c) => c.active)?.id}:${space?.id}:${grouped}`;
@@ -276,7 +277,6 @@ export default class TopBar extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(120).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (activeKid >= 0) { this.scroll.scroll_to_item(activeKid); cx.notify(); } })
         .children(kids))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })))
       .child(button("goto", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" })))
       .when(enabled.includes("files"), (el) => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("agents"), (el) => el.child(panelButton("agents", "Agents", "icons/agent.svg")))
