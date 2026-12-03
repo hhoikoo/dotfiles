@@ -205,6 +205,11 @@ if [[ $herdr_mode == app ]]; then
   else
     bad "herdr app: telemetry is not false in $app_home/settings.json; run make link"
   fi
+  if [[ -n $(jq -r '.layout // empty' "$app_home/shared.json" 2>/dev/null) ]]; then
+    pass "herdr app: start layout $(jq -r '.layout' "$app_home/shared.json")"
+  else
+    bad "herdr app: no layout in $app_home/shared.json, so Herdr starts in its own layout; run make install"
+  fi
   # Herdr refuses a link handler that is a symlink, so the mods under copied/ are copies that must match the repo
   copied="$REPO/herdr-app/.local/share/herdr-app/copied"
   copies_ok=1

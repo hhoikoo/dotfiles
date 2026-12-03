@@ -252,6 +252,14 @@ if (( herdr_app_pkg )); then
   for dir in "$REPO"/herdr-app/.config/herdr-app/mods/*/; do
     mkdir -p "$HOME/.config/herdr-app/mods/$(basename "$dir")"
   done
+  # Herdr opens the layout named by "layout" in its shared.json and starts in its own main layout when the key is missing; shared.json is Herdr's per host state, so it is not stowed and only a missing key is set, which keeps a layout the user switched to by hand
+  shared="$HOME/.config/herdr-app/shared.json"
+  if [[ ! -s $shared ]]; then
+    printf '{"layout":"Herdr-Plus"}\n' > "$shared"
+  elif [[ -z $(jq -r '.layout // empty' "$shared" 2>/dev/null) ]]; then
+    tmp=$(mktemp)
+    if jq '.layout = "Herdr-Plus"' "$shared" > "$tmp"; then mv "$tmp" "$shared"; else rm -f "$tmp"; warn "could not set the Herdr layout in $shared"; fi
+  fi
 fi
 log ok "directories ready"
 
