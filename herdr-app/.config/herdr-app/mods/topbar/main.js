@@ -3,7 +3,8 @@
 // The colour is picked at the top of the tab right click menu, which shows the 18 palette dots for the tab's space with the current colour ringed (the dots in the spaces popup are plain), through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` so it wins over the automatic choice and Herdr's own views agree. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 14 px inside a 20 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
 // Cmd+W runs topbar.close and Cmd+Shift+W topbar.closetab (see closeTab): they never close a tab put away, and closing the last shown tab of a space that has tabs put away asks first. Cmd+1..9 and the prefix digits run the topbar.select command (keys.json, the prefix mod), which selects the Nth shown tab if it exists and otherwise does nothing; Herdr's own tab.select:N would show a failure toast for a missing tab. The tab right click menu opens with its left edge on the clicked tab's left edge and just under the bar, and the N away popup, the + menu and the space dropdown the same under their buttons, from the bounds a mouse event reports. A tab can be put away (right click menu, Put away, tab.settle; not offered for the last unsettled tab of its space, which would leave the strip empty): it keeps running and leaves the strip, and after the + a chip `N away` appears while the shown space has settled tabs. The chip opens a popup (props { popup: "away" }) listing them with icon, name and status; a click runs tab.unsettle and tab.select. Herdr brings a settled tab back by itself when an agent in it needs the person. The order reconcile and the drag reorder compare the unsettled tabs only, but tab.move counts positions among all tabs, settled included, so they convert to the full list index. Pinned tabs can be put away too and stay pinned.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
-// The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
+// The space dropdown rows: a named space shows its folder in grey after the name (home as ~, cut from the left, "machine: folder" on another machine; an unnamed space is named by its folder so shows none). Each row ends with a three dot button (and a right click) opening a small menu (props { popup: "space" }) with Rename (space.rename, which Herdr answers with its own name prompt as tab.rename does) and Close space (a space with tabs put away asks first through confirm-plus). A double click on the space button renames the shown space.
+// The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" | "space" | "away" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, terminals, panes, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, machines, nextCommand, checking } from "herdr";
@@ -91,6 +92,26 @@ const under = (b) => (b ? { at: { x: b.x, y: b.y + b.height + 6 * settings().zoo
 
 // The label and lead pane of a tab, for the list of tabs put away.
 const leadOf = (c) => panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
+
+// The folder a named space shows in grey after its name: home as ~, a long path cut from the left, and on another machine prefixed "machine: ". A space nobody named shows none, since its name is its folder.
+function folderText(s) {
+  if (!s.named || !s.folder) return "";
+  let f = s.folder.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
+  if (f.length > 28) f = `\u2026${f.slice(-27)}`;
+  return s.machine ? `${s.machine}: ${f}` : f;
+}
+
+// Close a whole space. A space with tabs put away asks first through `confirm-plus` (those hidden terminals would end); otherwise space.close asks for itself when needed.
+function closeSpace(space) {
+  const away = (space.tabs ?? []).filter((c) => c.settled);
+  if (!away.length) { run("space.close", { id: space.id }); return; }
+  const n = away.length, one = n === 1;
+  const items = away.map((c) => {
+    const lead = leadOf(c), status = c.status ?? "idle";
+    return { name: label(c, lead), what: lead?.program?.name ?? "terminal", status, hot: status === "working" };
+  });
+  openOverlay({ mod: "confirm-plus", kind: "dialog", width: 500, height: 225 + 26 * Math.min(n, 8), props: { title: `${n} put away tab${one ? "" : "s"} will close`, detail: `Closing the space ${space.name} ends every tab in it, including ${one ? "this put away tab" : "these put away tabs"}:`, items, action: "Close space", danger: true, command: { name: "space.close", args: { id: space.id, confirmed: true } } } });
+}
 
 // Close a whole tab. When it is the last tab shown in its space and the space still has tabs put away, closing it would close the space and end those hidden terminals, so the `confirm-plus` dialog (our clone of Herdr's `confirm` with larger text, a list of the put away tabs with what runs in them and their status, and a red Close space button) asks first: Enter closes the space with everything in it, Esc cancels; otherwise Herdr's own tab.close runs (which itself asks before closing a space's very last tab).
 function closeTab(spaceId, tabId) {
@@ -269,13 +290,39 @@ export default class TopBar extends View {
       .child(v_flex().id("away-list").max_h(380).overflow_y_scrollbar().children(rows));
   }
 
+  // The menu of one space row: opened by the row's dots or a right click. Rename runs space.rename, which Herdr answers with its own name prompt as tab.rename does.
+  spaceMenu() {
+    const t = theme();
+    const p = props();
+    const space = spaces().find((s) => s.id === p.id);
+    const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(t.muted);
+    return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .child(this.row("rename", icon("square-pen"), "Rename", () => run("space.rename", { id: p.id })))
+      .child(this.row("close", icon("x"), "Close space", () => space && closeSpace(space)));
+  }
+
   spacesMenu() {
     const t = theme();
     const all = spaces();
-    const list = all.map((s) => this.row(`space-${s.id}`, div().size(9).flex_none().rounded(5).bg(spaceColor(t, s)), s.name, () => run("space.select", { id: s.id }),
-      h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
-        .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
-        .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected)));
+    // The row menu opens over the dropdown, which stays open behind it so the menu reads as part of it.
+    const menuAt = (e, id) => { openOverlay({ mod: "topbar", kind: "popup", width: 170, height: 78, at: { x: e.bounds.x + e.bounds.width - 170 * settings().zoom, y: e.bounds.y + e.bounds.height + 4 * settings().zoom }, props: { popup: "space", id } }); };
+    const list = all.map((s) => {
+      const folder = folderText(s);
+      const dots = h_flex().id(`dots-${s.id}`).w(22).h(22).flex_none().gap(2).items_center().justify_center().rounded(5).hover((x) => x.bg(t.raised))
+        .on_hover((on, cx) => { this.dotsOn = on ? s.id : (this.dotsOn === s.id ? null : this.dotsOn); cx.notify(); })
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.dotsBounds = e.bounds; })
+        .on_click((_e, cx) => { cx.stop_propagation(); menuAt({ bounds: this.dotsBounds }, s.id); })
+        .children([0, 1, 2].map(() => div().size(3).flex_none().rounded(2).bg(this.dotsOn === s.id ? t.foreground : t.muted)));
+      const name = h_flex().w_full().gap(7).items_center().min_w(0)
+        .child(div().min_w(0).flex_shrink_1().truncate().child(s.name))
+        .when(Boolean(folder), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(folder)));
+      return this.row(`space-${s.id}`, div().size(9).flex_none().rounded(5).bg(spaceColor(t, s)), name, () => run("space.select", { id: s.id }),
+        h_flex().gap(4).flex_none().items_center()
+          .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
+          .child(dots))
+        .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); menuAt(e, s.id); })
+        .when(s.active, (el) => el.bg(t.selected));
+    });
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .child(v_flex().id("space-list").flex_none().h(Math.min(380, list.length * 31)).overflow_y_scrollbar().children(list))
       .child(div().flex_none().mx(4).my(5).h(1).bg(t.border))
@@ -296,6 +343,7 @@ export default class TopBar extends View {
   render() {
     if (this.popup === "tab") return this.tabMenu();
     if (this.popup === "spaces") return this.spacesMenu();
+    if (this.popup === "space") return this.spaceMenu();
     if (this.popup === "away") return this.awayMenu();
     const t = theme();
     const space = spaces().find((p) => p.active);
@@ -375,8 +423,8 @@ export default class TopBar extends View {
         }).child(svg(icon).size(14)).when(Boolean(text), (el) => el.child(text)).when(Boolean(tip), (el) => el.tooltip(tip));
     };
     const switcher = h_flex().id("space-switcher").h(26).px(8).gap(7).flex_none().items_center().rounded(6).text_size(12.8).bg(t.raised).text_color(t.foreground)
-      .hover((s) => s.bg(t.hover)).on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.switcherBounds = e.bounds; })
-      .on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, height: spacesHeight(), ...under(this.switcherBounds), props: { popup: "spaces" } }))
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.switcherBounds = e.bounds; this.renaming = e.click_count === 2; if (this.renaming && space) run("space.rename", { id: space.id }); })
+      .on_click(() => !this.renaming && openOverlay({ mod: "topbar", kind: "popup", width: 260, height: spacesHeight(), ...under(this.switcherBounds), props: { popup: "spaces" } }))
       .child(div().size(9).flex_none().rounded(5).bg(color))
       .child(div().max_w(180).truncate().child(space?.name ?? "No space"))
       .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.dim));
