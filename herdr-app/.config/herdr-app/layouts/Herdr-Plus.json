@@ -81,16 +81,6 @@
                   "size": {
                     "weight": 1
                   }
-                },
-                {
-                  "id": "panel-footer",
-                  "type": "block",
-                  "content": {
-                    "mod": "panel-settings"
-                  },
-                  "size": {
-                    "px": 44
-                  }
                 }
               ],
               "size": {
@@ -112,7 +102,7 @@
               "id": "status",
               "type": "block",
               "content": {
-                "mod": "workspace-status"
+                "mod": "status-bar"
               },
               "size": {
                 "weight": 1
@@ -125,9 +115,19 @@
                 "mod": "usage-meter"
               },
               "size": {
-                "px": 640
+                "px": 560
               },
               "min": 120
+            },
+            {
+              "id": "settings",
+              "type": "block",
+              "content": {
+                "mod": "bar-settings"
+              },
+              "size": {
+                "px": 36
+              }
             }
           ],
           "size": {
