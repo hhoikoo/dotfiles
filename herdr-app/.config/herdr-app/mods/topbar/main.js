@@ -1,7 +1,7 @@
 // The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, the space dropdown (a colour dot, the current space's name and a chevron; its popup lists the spaces and New space), the shown space's tabs, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits in the strip, directly right of the last tab of the shown space. The bar has no new space button: New space is the last row of the dropdown, and the space.new command is in the command palette.
 // Each space has one colour, shown by the dropdown dot, the spaces popup and the active tab's border through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 18 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready).
-// The colour can be picked in two places, both through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` (so it wins over the automatic choice and Herdr's own views agree): the colour dot of each row in the spaces popup opens a row of the 18 palette colours under that row, and the top of the tab right click menu shows the same dots for the tab's space, the current colour ringed. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 14 px inside a 20 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
-// Cmd+W runs topbar.close and Cmd+Shift+W topbar.closetab (see closeTab): they never close a tab put away, and closing the last shown tab of a space that has tabs put away asks first. Cmd+1..9 and the prefix digits run the topbar.select command (keys.json, the prefix mod), which selects the Nth shown tab if it exists and otherwise does nothing; Herdr's own tab.select:N would show a failure toast for a missing tab. The tab right click menu opens with its left edge on the clicked tab's left edge and just under the bar, and the N away popup the same under its chip, from the bounds a mouse event reports. A tab can be put away (right click menu, Put away, tab.settle; not offered for the last unsettled tab of its space, which would leave the strip empty): it keeps running and leaves the strip, and after the + a chip `N away` appears while the shown space has settled tabs. The chip opens a popup (props { popup: "away" }) listing them with icon, name and status; a click runs tab.unsettle and tab.select. Herdr brings a settled tab back by itself when an agent in it needs the person. The order reconcile and the drag index work on the unsettled tabs only, because tab.move and Cmd+N count positions among them. Pinned tabs can be put away too and stay pinned.
+// The colour is picked at the top of the tab right click menu, which shows the 18 palette dots for the tab's space with the current colour ringed (the dots in the spaces popup are plain), through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` so it wins over the automatic choice and Herdr's own views agree. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 14 px inside a 20 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
+// Cmd+W runs topbar.close and Cmd+Shift+W topbar.closetab (see closeTab): they never close a tab put away, and closing the last shown tab of a space that has tabs put away asks first. Cmd+1..9 and the prefix digits run the topbar.select command (keys.json, the prefix mod), which selects the Nth shown tab if it exists and otherwise does nothing; Herdr's own tab.select:N would show a failure toast for a missing tab. The tab right click menu opens with its left edge on the clicked tab's left edge and just under the bar, and the N away popup the same under its chip, from the bounds a mouse event reports. A tab can be put away (right click menu, Put away, tab.settle; not offered for the last unsettled tab of its space, which would leave the strip empty): it keeps running and leaves the strip, and after the + a chip `N away` appears while the shown space has settled tabs. The chip opens a popup (props { popup: "away" }) listing them with icon, name and status; a click runs tab.unsettle and tab.select. Herdr brings a settled tab back by itself when an agent in it needs the person. The order reconcile and the drag reorder compare the unsettled tabs only, but tab.move counts positions among all tabs, settled included, so they convert to the full list index. Pinned tabs can be put away too and stay pinned.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
@@ -90,13 +90,18 @@ const under = (b) => (b ? { at: { x: b.x / settings().zoom, y: (b.y + b.height) 
 // The label and lead pane of a tab, for the list of tabs put away.
 const leadOf = (c) => panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
 
-// Close a whole tab. When it is the last tab shown in its space and the space still has tabs put away, closing it would close the space and end those hidden terminals, so Herdr's `confirm` dialog asks first (Enter confirms and closes the space with everything in it, Esc cancels); otherwise Herdr's own tab.close runs (which itself asks before closing a space's very last tab).
+// Close a whole tab. When it is the last tab shown in its space and the space still has tabs put away, closing it would close the space and end those hidden terminals, so the `confirm-plus` dialog (our clone of Herdr's `confirm` with larger text, a list of the put away tabs with what runs in them and their status, and a red Close space button) asks first: Enter closes the space with everything in it, Esc cancels; otherwise Herdr's own tab.close runs (which itself asks before closing a space's very last tab).
 function closeTab(spaceId, tabId) {
   const space = spaces().find((s) => s.id === spaceId);
   const away = (space?.tabs ?? []).filter((c) => c.settled), shown = (space?.tabs ?? []).filter((c) => !c.settled);
   if (!space || !away.length || shown.length !== 1 || shown[0].id !== tabId) { run("tab.close", { id: tabId }); return; }
-  const names = away.map((c) => label(c, leadOf(c))).join(", ");
-  openOverlay({ mod: "confirm", kind: "dialog", width: 440, height: 200, props: { title: `Close space ${space.name} and end ${away.length} put away tab${away.length === 1 ? "" : "s"}?`, detail: `This is the last shown tab. Closing it closes the space and ends the put away tabs too: ${names}.`, command: { name: "space.close", args: { id: space.id, confirmed: true } } } });
+  const n = away.length, one = n === 1;
+  const items = away.map((c) => {
+    const lead = leadOf(c), what = lead?.program?.name ?? "terminal", status = c.status ?? "idle";
+    return { name: label(c, lead), what, status, hot: status === "working" };
+  });
+  const tab = space.tabs.find((c) => c.id === tabId);
+  openOverlay({ mod: "confirm-plus", kind: "dialog", width: 500, height: 225 + 26 * Math.min(n, 8), props: { title: `${n} put away tab${one ? "" : "s"} will close`, detail: `Closing ${tab ? label(tab, leadOf(tab)) : "this tab"} closes the space ${space.name}. ${one ? "This put away tab will close and the program in it will stop:" : "These put away tabs will close and the programs in them will stop:"}`, items, action: "Close space", danger: true, command: { name: "space.close", args: { id: space.id, confirmed: true } } } });
 }
 
 // The tabs in the order the bar shows them: pinned first, each group in tab order.
@@ -141,17 +146,19 @@ export default class TopBar extends View {
       // A release outside the bar never reaches the mod, so a press older than 3 s is dropped.
       if (this.pressed !== null && Date.now() - (this.pressedAt ?? 0) > 3000) this.pressed = null;
       if (this.pressed !== null) return;
-      // Settled tabs are left out: tab.move counts positions among the unsettled tabs, as Cmd+N does.
-      const tabs = (spaces().find((p) => p.active)?.tabs ?? []).filter((c) => !c.settled);
+      // The order is kept among the unsettled tabs only (settled ones stay where they are), but tab.move counts positions among all tabs, settled included (checked live), so the index of a move is the position of the tab it takes the place of in the full list.
+      const all = spaces().find((p) => p.active)?.tabs ?? [];
+      const tabs = all.filter((c) => !c.settled);
       const want = shownOrder(tabs, pins());
       const at = want.findIndex((c, i) => c.id !== tabs[i].id);
       if (at < 0) { this.moved = null; return; }
-      const sig = tabs.map((c) => c.id).join(",");
-      const same = this.moved && this.moved.id === want[at].id && this.moved.index === at + 1 && this.moved.sig === sig;
+      const sig = all.map((c) => c.id).join(",");
+      const index = all.findIndex((c) => c.id === tabs[at].id) + 1;
+      const same = this.moved && this.moved.id === want[at].id && this.moved.index === index && this.moved.sig === sig;
       // The same move on an unchanged tab list: wait 2 s between tries and give up after 3, until the list changes.
       if (same && (this.moved.tries >= 3 || Date.now() - this.moved.at < 2000)) return;
-      this.moved = { id: want[at].id, index: at + 1, at: Date.now(), sig, tries: same ? this.moved.tries + 1 : 1 };
-      run("tab.move", { id: want[at].id, index: at + 1 });
+      this.moved = { id: want[at].id, index, at: Date.now(), sig, tries: same ? this.moved.tries + 1 : 1 };
+      run("tab.move", { id: want[at].id, index });
     });
     // Remember the colour given to each new space, once.
     cx.timer.every(1000, () => {
@@ -257,21 +264,10 @@ export default class TopBar extends View {
   spacesMenu() {
     const t = theme();
     const all = spaces();
-    // The colour dot opens the picker under its row (the dot's click does not select the space); a second click on it, or a pick, closes the picker.
-    const list = all.flatMap((s) => {
-      const color = spaceColor(t, s);
-      const dot = div().id(`dot-${s.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((el) => el.bg(t.border))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.pickFor = this.pickFor === s.id ? null : s.id; cx.notify(); })
-        .tooltip("Space colour")
-        .child(div().size(9).rounded(5).bg(color));
-      const row = this.row(`space-${s.id}`, dot, s.name, () => run("space.select", { id: s.id }),
-        h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
-          .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
-          .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected));
-      return this.pickFor === s.id
-        ? [row, div().px(8).py(4).child(this.swatches(t, color, (hex) => { closeOverlay(props().overlay); setSpaceColor(s.id, hex); }))]
-        : [row];
-    });
+    const list = all.map((s) => this.row(`space-${s.id}`, div().size(9).flex_none().rounded(5).bg(spaceColor(t, s)), s.name, () => run("space.select", { id: s.id }),
+      h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
+        .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
+        .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected)));
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .child(v_flex().id("space-list").max_h(380).overflow_y_scrollbar().children(list))
       .child(div().mx(7).my(4).h(1).bg(t.border))
@@ -311,7 +307,7 @@ export default class TopBar extends View {
           const from = this.pressed; this.pressed = null;
           // Dragging reorders within the pinned tabs or within the others, never across.
           if (from !== null && from !== c.id) {
-            if (pinned.includes(from) === pin) run("tab.move", { id: from, index: shown.findIndex((x) => x.id === c.id) + 1 });
+            if (pinned.includes(from) === pin) run("tab.move", { id: from, index: (space?.tabs ?? []).findIndex((x) => x.id === c.id) + 1 });
           } else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 200, ...under(e.bounds), props: { popup: "tab", id: c.id, space: space.id } }); })
