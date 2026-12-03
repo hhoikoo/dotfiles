@@ -277,7 +277,21 @@ export default class TopBar extends View {
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .child(v_flex().id("space-list").max_h(380).overflow_y_scrollbar().children(list))
       .child(div().mx(7).my(4).h(1).bg(t.border))
-      .child(this.row("space-new", svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted), "New space", () => run("space.new")));
+      .children(this.newSpaceRows(t));
+  }
+
+  // New space rows: one when this computer is the only machine; else one for this computer (machine "") and one per other machine, greyed out and inert while that machine is not connected.
+  newSpaceRows(t) {
+    const plus = () => svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted);
+    const others = machines().filter((m) => m.name !== null);
+    if (!others.length) return [this.row("space-new", plus(), "New space", () => run("space.new"))];
+    const rows = [this.row("space-new", plus(), "New space on this Mac", () => run("space.new", { machine: "" }))];
+    for (const m of others) {
+      const text = `New space on ${m.name}`;
+      if (m.layout === "ready") rows.push(this.row(`space-new-${m.name}`, plus(), text, () => run("space.new", { machine: m.name })));
+      else rows.push(h_flex().id(`space-new-${m.name}`).h(31).px(8).gap(9).items_center().text_color(t.dim).child(plus()).child(div().flex_1().min_w(0).truncate().child(text)).child(div().flex_none().text_size(11).child(m.layout === "loading" ? "connecting" : "not connected")));
+    }
+    return rows;
   }
 
   render() {
