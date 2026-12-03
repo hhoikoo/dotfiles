@@ -15,6 +15,7 @@ Environment:
   GIT_NAME    Git user.name for ~/.config/git/local
   GIT_EMAIL   Git user.email for ~/.config/git/local
   GIT_SIGN    1 to set up SSH commit signing, 0 to decline it for good (asked once when unset)
+  AGENT_MARKETPLACE_DIR  Checkout of the agent marketplace for the agy plugin install (default: the Codex or Claude Code checkout)
   KB          personal or work to set up this host's kb (default: none; a role recorded by an
               earlier run is reused). Throwaway and shared VMs leave it unset.
 EOF
@@ -418,6 +419,31 @@ if have codex; then
   else
     warn "codex plugin add work@hhoikoo failed"
   fi
+fi
+# agy has no command to add a third-party marketplace, so it installs the plugin from a checkout of the marketplace
+# (AGENT_MARKETPLACE_DIR, else the Codex or Claude Code checkout). Installing again replaces the copy, which is how an update lands.
+if have agy; then
+  mp_dir="${AGENT_MARKETPLACE_DIR:-}"
+  if [[ -z $mp_dir ]] && have codex; then
+    mp_dir="$(codex plugin marketplace list 2>/dev/null | awk '$1 == "hhoikoo" {print $2}')"
+  fi
+  if [[ -z $mp_dir || ! -d $mp_dir/plugins/work ]]; then
+    mp_dir="$HOME/.claude/plugins/marketplaces/hhoikoo"
+  fi
+  if [[ ! -d $mp_dir/plugins/work ]]; then
+    warn "no checkout of $MARKETPLACE_REPO found; set AGENT_MARKETPLACE_DIR to install the agy plugin"
+  elif agy plugin install "$mp_dir/plugins/work" >/dev/null; then
+    log "done" "agy plugin work"
+  else
+    warn "agy plugin install $mp_dir/plugins/work failed"
+  fi
+fi
+# User skills: one link per skill into each tool's user skills folder (Claude Code reads ~/.claude/skills directly)
+if have codex; then
+  "$REPO/scripts/link-agent-skills.sh" "${CODEX_HOME:-$HOME/.codex}/skills" || warn "linking skills for codex failed"
+fi
+if have agy; then
+  "$REPO/scripts/link-agent-skills.sh" "$HOME/.gemini/config/skills" || warn "linking skills for agy failed"
 fi
 
 # ------------------------------------------------------ 7b. Knowledge base
