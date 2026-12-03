@@ -75,6 +75,13 @@
                       "content": {
                         "mod": "agents-panel"
                       }
+                    },
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": {
+                        "mod": "changes"
+                      }
                     }
                   ],
                   "active": "files",
@@ -126,7 +133,7 @@
                 "mod": "bar-settings"
               },
               "size": {
-                "px": 36
+                "px": 62
               }
             }
           ],

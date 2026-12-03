@@ -109,9 +109,9 @@ const AGENTS = [
 const COLUMN_WIDTH = 280;
 const COLUMN_GAP = 14;
 const POPUP_PAD = 12;
-// Layout facts the popup anchor uses: the bar is 28 px high, the settings gear block 36 px wide, the usage block pads its items 10 px.
+// Layout facts the popup anchor uses: the bar is 28 px high, the block of the help button and settings gear 62 px wide, the usage block pads its items 10 px.
 const BAR_PX = 28;
-const GEAR_PX = 36;
+const GEAR_PX = 62;
 const ROOT_PAD = 10;
 const POPUP_GAP = 4;
 const BAR_TRACK = 48;

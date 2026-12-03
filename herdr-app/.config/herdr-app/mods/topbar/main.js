@@ -1,4 +1,4 @@
-// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, then the tab strip, then Go to (the picker, the search button the sidebar had) and the Files and Agents panel buttons. The new tab + (opens `new-menu-plus`) sits inside the strip, directly right of the last tab of the shown space, in both modes. The bar has no new space button in either mode: New space is the last row of the switcher dropdown, and the space.new command is in the command palette. In groups mode the strip is each space's chip, with the shown space's tabs and the new tab + after them. In switcher mode the strip is the space dropdown, then the shown space's tabs and the new tab +.
+// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, then the tab strip, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits inside the strip, directly right of the last tab of the shown space, in both modes. The bar has no new space button in either mode: New space is the last row of the switcher dropdown, and the space.new command is in the command palette. In groups mode the strip is each space's chip, with the shown space's tabs and the new tab + after them. In switcher mode the strip is the space dropdown, then the shown space's tabs and the new tab +.
 // Each space has one colour, shown by its chip, the switcher dot and the spaces popup through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 6 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready). Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
@@ -280,9 +280,9 @@ export default class TopBar extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom)
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = ["files", "agents"];
+    const enabled = ["files", "changes", "agents"];
     this.syncPanel(space, panel, body, enabled);
-    const panelButton = (id, text, icon) => {
+    const panelButton = (id, text, icon, tip) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
@@ -290,7 +290,7 @@ export default class TopBar extends View {
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(14)).child(text);
+        }).child(svg(icon).size(14)).when(Boolean(text), (el) => el.child(text)).when(Boolean(tip), (el) => el.tooltip(tip));
     };
     const switcher = h_flex().id("space-switcher").h(26).px(8).gap(7).flex_none().items_center().rounded(6).text_size(12.8).bg(t.raised).text_color(t.foreground)
       .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
@@ -306,7 +306,8 @@ export default class TopBar extends View {
         .on_size_change((_size, cx) => { if (activeKid >= 0) { this.scroll.scroll_to_item(activeKid); cx.notify(); } })
         .children(kids))
       .child(button("goto", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" })))
-      .when(enabled.includes("files"), (el) => el.child(panelButton("files", "Files", "mods/files/file.svg")))
+      .when(enabled.includes("changes"), (el) => el.child(panelButton("changes", "", "mods/workspace-chrome/git-branch.svg", "Changes")))
+      .when(enabled.includes("files"), (el) => el.child(panelButton("files", "", "mods/files/file.svg", "Files")))
       .when(enabled.includes("agents"), (el) => el.child(panelButton("agents", "Agents", "icons/agent.svg")))
       .when(w?.buttons, (el) => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
