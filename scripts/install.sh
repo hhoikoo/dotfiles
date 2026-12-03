@@ -493,6 +493,10 @@ else
   sudo -k
 fi
 
+# ------------------------------------------------- 8b. Window tiling shortcuts
+step "8b. Window tiling shortcuts"
+"$REPO/scripts/macos-tiling-keys.sh" || warn "tiling shortcuts failed; see above"
+
 # --------------------------------------------------------- 9. Git identity
 step "9. Git identity"
 GIT_LOCAL="$HOME/.config/git/local"
