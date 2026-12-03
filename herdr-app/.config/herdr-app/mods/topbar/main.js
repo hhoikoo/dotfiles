@@ -126,12 +126,18 @@ export default class TopBar extends View {
           if (tab) run("tab.select", { id: tab.id });
         }
         // topbar.close (cmd-w) and topbar.closetab (cmd-shift-w) act only on the shown, unsettled active tab; a settled one (selection fell onto it) is never closed, silently. cmd-w closes just the focused pane of a split tab, else the tab; the last shown tab goes through closeTab.
-        if (c === "close" || c === "closetab") {
-          const space = spaces().find((p) => p.active), tab = space?.tabs.find((x) => x.active);
+        // `close:<pane id>` and `closetab:<tab id>` (from the terminal right click menu) name the target; without an id they act on the shown tab.
+        const closing = typeof c === "string" ? /^(close|closetab)(?::(.+))?$/.exec(c) : null;
+        if (closing) {
+          const [, kind, arg] = closing;
+          const tabId = arg && kind === "close" ? panes().find((p) => p.pane === arg)?.tab : arg;
+          const space = arg ? spaces().find((s) => s.tabs.some((x) => x.id === tabId)) : spaces().find((p) => p.active);
+          const tab = space?.tabs.find((x) => (arg ? x.id === tabId : x.active));
+          const pane = kind === "close" && arg ? { pane: arg } : {};
           if (tab && !tab.settled) {
-            if (c === "close" && tab.panes > 1) run("pane.close");
+            if (kind === "close" && tab.panes > 1) run("pane.close", pane);
             else if (space.tabs.some((x) => x.settled)) closeTab(space.id, tab.id);
-            else run(c === "close" ? "pane.close" : "tab.close", c === "close" ? {} : { id: tab.id });
+            else run(kind === "close" ? "pane.close" : "tab.close", kind === "close" ? pane : { id: tab.id });
           }
         }
         if (c === "pin") {

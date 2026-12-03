@@ -6,7 +6,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, agents } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, agents, layout } from "herdr";
+
+// True when the shown layout holds the topbar mod: the topbar commands (topbar.close:<pane> and topbar.closetab:<tab>) are delivered only to a loaded topbar, so without it the built in pane.close and tab.close run instead. Found by searching the layout tree from layout() for a block whose content mod is "topbar".
+const hasTopbar = (n) => n?.content?.mod === "topbar" || (n?.children ?? []).some(hasTopbar);
+
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -56,14 +60,14 @@ function items(p, git) {
           : []),
         ...(agent ? [[agent.pinned ? "Unpin" : "Pin", "terminal.pin", { terminal: agent.address, pinned: !agent.pinned }]] : []),
         ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]] : []),
-        ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
+        ...(inTab ? [["Close pane", ...(hasTopbar(layout()) ? [`topbar.close:${tg.pane}`, {}] : ["pane.close", { pane: tg.pane }])]] : []),
       ];
     }
     case "tab":
       return [
         ["Rename", "tab.rename", { id: tg.id }],
         ["New tab", "tab.new", { space: tg.space }],
-        ["Close", "tab.close", { id: tg.id }],
+        ["Close", ...(hasTopbar(layout()) ? [`topbar.closetab:${tg.id}`, {}] : ["tab.close", { id: tg.id }])],
       ];
     case "space":
       return [

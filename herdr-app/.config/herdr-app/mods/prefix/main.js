@@ -2,10 +2,13 @@
 // A key also arrives as the mod command "prefix.key:<key>", so the table can be driven without a keyboard.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, hc, props, closeOverlay, focused, theme, nextCommand, checking } from "herdr";
+import { run, hc, props, closeOverlay, focused, theme, nextCommand, checking, layout } from "herdr";
 
 const TIMEOUT_MS = 1000;
 const MODIFIER_KEYS = new Set(["shift", "control", "alt", "platform", "function", "capslock"]);
+
+// True when the shown layout holds the topbar mod: the topbar commands (topbar.close, topbar.closetab) are delivered only to a loaded topbar, so without it the built in pane.close and tab.close run instead. Found by searching the layout tree from layout() for a block whose content mod is "topbar".
+const hasTopbar = (n) => n?.content?.mod === "topbar" || (n?.children ?? []).some(hasTopbar);
 
 const TABLE = [
   ["|", "split right", () => run("pane.split", { direction: "right" })],
@@ -18,8 +21,8 @@ const TABLE = [
   ["n", "next tab", () => run("tab.next", {})],
   ["p", "previous tab", () => run("tab.prev", {})],
   // x and & go through the topbar, which never closes a put away tab and asks before closing a space that still has some.
-  ["x", "close pane", () => run("topbar.close")],
-  ["&", "close tab", () => run("topbar.closetab")],
+  ["x", "close pane", () => (hasTopbar(layout()) ? run("topbar.close") : run("pane.close", {}))],
+  ["&", "close tab", () => (hasTopbar(layout()) ? run("topbar.closetab") : run("tab.close", {}))],
   [",", "rename tab", () => run("tab.rename", {})],
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), `tab ${n}`, () => run(`topbar.select:${n}`)]),
 ];

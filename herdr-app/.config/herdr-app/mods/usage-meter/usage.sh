@@ -16,6 +16,8 @@ NOT_INSTALLED=127
 NO_REPLY=1
 # The mod gives each run 15 s; this deadline is shorter so that the script cleans up before the mod gives up.
 DEADLINE_S=12
+# agy --fast gets at most this many seconds of the 12, so a slow or bad fast reply cannot use up the time the full check needs (about 5 s for `models` and `/usage`): the fallback always has the rest, at least 7 s, and the whole poll still ends inside the mod's 15 s.
+FAST_S=5
 
 dir=$(mktemp -d "${TMPDIR:-/tmp}/usage-meter.XXXXXX") || exit "$NO_REPLY"
 trap 'rm -rf "$dir"' EXIT
@@ -65,7 +67,7 @@ codex_usage() {
 run_agy() {
   "$AGY" "$@" </dev/null >"$dir/out" 2>"$dir/err" &
   pid=$!
-  while [ "$(date +%s)" -lt "$end" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+  while [ "$(date +%s)" -lt "${limit:-$end}" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
 }
@@ -73,7 +75,10 @@ agy_usage() {
   AGY=$(command -v agy) || exit "$NOT_INSTALLED"
   cd "$dir" || exit "$NO_REPLY"
   if [ "$1" = "--fast" ]; then
+    limit=$(($(date +%s) + FAST_S))
+    [ "$limit" -gt "$end" ] && limit=$end
     run_agy -p /usage --output-format json --log-file "$dir/log"
+    limit=$end
     if grep -q '"groups"' "$dir/out" && ! grep -qiE 'sign in|signed in|authentication expired' "$dir/out" "$dir/err"; then
       grep -m1 '^{' "$dir/out" && return 0
     fi
