@@ -1,5 +1,6 @@
 // The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, the space dropdown (a colour dot, the current space's name and a chevron; its popup lists the spaces and New space), the shown space's tabs, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits in the strip, directly right of the last tab of the shown space. The bar has no new space button: New space is the last row of the dropdown, and the space.new command is in the command palette.
 // Each space has one colour, shown by the dropdown dot, the spaces popup and the active tab's border through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 18 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready).
+// The colour can be picked in two places, both through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` (so it wins over the automatic choice and Herdr's own views agree): the colour dot of each row in the spaces popup opens a row of the 18 palette colours under that row, and the top of the tab right click menu shows the same dots for the tab's space, the current colour ringed. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 20 px inside a 28 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
@@ -39,6 +40,8 @@ const pins = () => [...new Set([...stored(), ...masterTabs()])];
 // The 18 space colours, picked for distance on the jellybeans theme (CIE Lab distance of at least 20 between any two, each readable as a border and dot with white text). The first six are what the spaces mod's avatars use for a stored theme colour name, so a space keeps its colour; the other twelve are named here and order matters: the remembered choice in `topbar.space.colors` is an index into this list, so only ever append.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a", yellow: "#aea029", magenta: "#cf30cf", ocean: "#2986ae", lime: "#6bae29", brown: "#967440", rose: "#bf6969", orchid: "#b669bf", moss: "#7c9640", amber: "#cf8f30", purple: "#a151d6", red: "#d65151", steel: "#6983bf" };
 const PALETTE = Object.values(MARK);
+// The names the pickers show in a dot's tooltip, in palette order (the first six use the plain colour words, not the theme slot names).
+const NAMES = ["teal", "orange", "blue", "violet", "green", "pink", "yellow", "magenta", "ocean", "lime", "brown", "rose", "orchid", "moss", "amber", "purple", "red", "steel"];
 // The colour the owner set for a space in shared state `space.colors` (a hex value or a theme colour name), else null.
 function ownerColor(t, id) {
   const stored = (shared("space.colors") ?? {})[id];
@@ -66,6 +69,13 @@ function assignColors(t, all) {
   return { colors, fresh };
 }
 const spaceColor = (t, s) => assignColors(t, spaces()).colors.get(s.id) ?? PALETTE[0];
+
+// Set a space's colour from the pickers: the hex value goes into the owner's shared state `space.colors` (so it wins over the automatic choice and Herdr's own views agree), and null removes the entry, which gives the automatic colour back.
+function setSpaceColor(id, hex) {
+  const m = { ...(shared("space.colors") ?? {}) };
+  if (hex) m[id] = hex; else delete m[id];
+  setShared("space.colors", m);
+}
 
 // Pin or unpin a tab; the reconcile timer in init() then puts the pinned ones at the front of Herdr's own tab order.
 function setPinned(_space, id, on) {
@@ -154,6 +164,19 @@ export default class TopBar extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
+  // The colour picker: the 18 palette dots in rows of 7 (7, 7 and 5 with the 19th), each a 20 px dot inside a 28 px target with a 2 px ring; the current colour has the ring in the foreground colour. The hollow 19th dot gives the automatic colour back. A dot's tooltip is its colour name. `pick(hex | null)` runs on a click.
+  swatches(t, current, pick) {
+    const dot = (c, i) => div().id(`swatch-${i}`).size(28).flex_none().flex().items_center().justify_center().rounded(14).cursor_pointer()
+      .border(2).border_color(c === current ? t.foreground : t.popover)
+      .hover((s) => s.border_color(c === current ? t.foreground : t.dim))
+      .on_click((_e, cx) => { cx.stop_propagation(); pick(c); })
+      .tooltip(c === null ? "Automatic colour" : NAMES[i])
+      .child(c === null ? div().size(20).rounded(10).flex().items_center().justify_center().border(1).border_color(t.dim).child(svg("mods/pane/close.svg").size(10).text_color(t.dim)) : div().size(20).rounded(10).bg(c));
+    const all = [...PALETTE, null];
+    const rows = [0, 7, 14].map((from) => h_flex().gap(6).children(all.slice(from, from + 7).map((c, k) => dot(c, from + k))));
+    return v_flex().gap(6).children(rows);
+  }
+
   // A row of a popup menu.
   row(id, icon, text, action, extra) {
     const t = theme();
@@ -168,7 +191,10 @@ export default class TopBar extends View {
     const space = spaces().find((s) => s.id === p.space);
     const pinned = pins().includes(p.id);
     const icon = (name) => svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(t.muted);
+    const pick = (hex) => { closeOverlay(p.overlay); if (space) setSpaceColor(space.id, hex); };
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .child(div().px(5).pt(4).pb(2).child(this.swatches(t, space ? spaceColor(t, space) : null, pick)))
+      .child(div().mx(7).my(4).h(1).bg(t.border))
       .child(this.row("pin", icon(pinned ? "pin-off" : "pin"), pinned ? "Unpin tab" : "Pin tab", () => space && setPinned(space, p.id, !pinned)))
       .child(this.row("rename", icon("square-pen"), "Rename", () => run("tab.rename", { id: p.id })))
       .child(this.row("new", icon("plus"), "New tab", () => run("tab.new", { space: p.space })))
@@ -179,10 +205,21 @@ export default class TopBar extends View {
   spacesMenu() {
     const t = theme();
     const all = spaces();
-    const list = all.map((s) => this.row(`space-${s.id}`, div().size(9).flex_none().rounded(5).bg(spaceColor(t, s)), s.name, () => run("space.select", { id: s.id }),
-      h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
-        .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
-        .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected)));
+    // The colour dot opens the picker under its row (the dot's click does not select the space); a second click on it, or a pick, closes the picker.
+    const list = all.flatMap((s) => {
+      const color = spaceColor(t, s);
+      const dot = div().id(`dot-${s.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().hover((el) => el.bg(t.border))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.pickFor = this.pickFor === s.id ? null : s.id; cx.notify(); })
+        .tooltip("Space colour")
+        .child(div().size(9).rounded(5).bg(color));
+      const row = this.row(`space-${s.id}`, dot, s.name, () => run("space.select", { id: s.id }),
+        h_flex().gap(6).flex_none().items_center().text_size(11).text_color(t.dim)
+          .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
+          .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected));
+      return this.pickFor === s.id
+        ? [row, div().px(8).py(4).child(this.swatches(t, color, (hex) => { closeOverlay(props().overlay); setSpaceColor(s.id, hex); }))]
+        : [row];
+    });
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .child(v_flex().id("space-list").max_h(380).overflow_y_scrollbar().children(list))
       .child(div().mx(7).my(4).h(1).bg(t.border))
@@ -222,7 +259,7 @@ export default class TopBar extends View {
             if (pinned.includes(from) === pin) run("tab.move", { id: from, index: shown.findIndex((x) => x.id === c.id) + 1 });
           } else run("tab.select", { id: c.id });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 200, props: { popup: "tab", id: c.id, space: space.id } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 252, props: { popup: "tab", id: c.id, space: space.id } }); })
         .when(pin, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(11).flex_none().text_color(t.dim)))
         .when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none()))
         .child(div().flex_1().min_w(0).when(pin, (el) => el.flex_none().max_w(170)).truncate().child(c.zoomed ? `${name} Z` : name))
