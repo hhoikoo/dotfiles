@@ -2,6 +2,7 @@
 // One poll serves both. The copy of this mod in the layout (the bar) asks each installed agent in turn through usage.sh (15 s limit each, no prompt to any model, no credential file read) and keeps the result in Herdr's shared state under "usage-meter"; the popup is another copy of the mod that only reads that state. When a poll fails the last good value stays, dimmed, and the popup says why. An agent whose binary is missing is left out. The reply parsers below turn each CLI reply into the one shape both views draw.
 // The popup opens at a fixed place: right edge on the right edge of the usage item (next to the gear), bottom just above the bar, computed from the window size and the layout's block sizes, never from the click.
 // Auto refresh: the period is 5 minutes. A poll is skipped while the window is not visible (minimised, hidden, covered or on another Space), and the first moment the window is visible again with the last poll older than 5 minutes the bar polls at once (a check on every render and every 30 seconds), so the value is never stale for more than the time to render after the window returns. The poll time is kept in shared state, so a restart within 5 minutes does not poll again.
+// Antigravity's sign in check (`agy models`, about 2 s of the 5 s poll) runs only on the first poll and after a failure: while that agent's last record is a success the bar passes `--fast` to usage.sh, which skips it (and falls back to the full check by itself when `/usage` shows a sign in problem). A manual refresh of the Antigravity column follows the same rule.
 // Mod commands: usage-meter.refresh polls all agents now, usage-meter.refresh-claude, refresh-codex and refresh-agy poll one agent, usage-meter.open opens the popup (usage-meter.open-claude, open-codex and open-agy are kept as aliases of it).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -124,7 +125,9 @@ const shown = () => AGENTS.filter((a) => state().agents[a.id]?.status !== "missi
 // Asks one agent and returns its new record. A failure keeps the previous windows and time and adds the error, so the views can dim the old value and say why.
 async function ask(agent, previous) {
   try {
-    const r = await exec("sh", [script(), agent.id], { timeout: EXEC_TIMEOUT_MS });
+    // Skips the sign in check of agy while its last poll succeeded; any other state (no record, error, signed out) runs the full check.
+    const fast = agent.id === "agy" && previous?.status === "ok" && !previous.error;
+    const r = await exec("sh", fast ? [script(), agent.id, "--fast"] : [script(), agent.id], { timeout: EXEC_TIMEOUT_MS });
     if (r.code === NOT_INSTALLED) return { status: "missing" };
     if (r.code !== 0) throw new Error(`${agent.name} gave no answer in time`);
     const { plan, windows } = PARSERS[agent.id](r.stdout.trim());

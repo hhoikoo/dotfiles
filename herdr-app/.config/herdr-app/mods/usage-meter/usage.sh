@@ -1,5 +1,5 @@
 #!/bin/sh
-# Asks one agent CLI for its plan limits and prints the reply as one line of JSON: usage.sh claude|codex|agy. Exit 127: the agent is not installed. Exit 1: no reply in time. A reply of {"problem":"signed-out"} (agy only) means the agent is not signed in. No command here sends a prompt to a model, and none reads a credential file: each CLI answers from its own sign in.
+# Asks one agent CLI for its plan limits and prints the reply as one line of JSON: usage.sh claude|codex|agy [--fast]. Exit 127: the agent is not installed. Exit 1: no reply in time. A reply of {"problem":"signed-out"} (agy only) means the agent is not signed in. `agy --fast` skips the sign in check while the caller knows the last poll succeeded, and falls back to the full check in the same run when `/usage` does not answer with usage groups or mentions a sign in. No command here sends a prompt to a model, and none reads a credential file: each CLI answers from its own sign in.
 # Adapted from the helper scripts claude-usage.sh, codex-limits.sh and agy-limits.sh of https://github.com/nozikov/herdr-usage-limits (MIT licence below), which first showed that these three requests work without model time. The notice that licence requires:
 #
 # MIT License
@@ -61,7 +61,7 @@ codex_usage() {
   grep -m1 '"id":2' "$dir/out" || exit "$NO_REPLY"
 }
 
-# Antigravity: `agy models` runs first because a signed out agy opens a browser sign in for it, and that is the one command to stop on. Then `/usage` in print mode answers from the account without a model turn.
+# Antigravity: `agy models` runs first because a signed out agy opens a browser sign in for it, and that is the one command to stop on. Then `/usage` in print mode answers from the account without a model turn. With `--fast` (the mod passes it only while the last poll succeeded) the `models` check is skipped to save about 2 s; if the `/usage` reply then holds no usage groups, or mentions a sign in or an expired login, the full check runs in the same run, so the first poll and every poll after a failure keep the safety. No command here sends a prompt to a model: `/usage` is the only text ever given to agy.
 run_agy() {
   "$AGY" "$@" </dev/null >"$dir/out" 2>"$dir/err" &
   pid=$!
@@ -72,6 +72,12 @@ run_agy() {
 agy_usage() {
   AGY=$(command -v agy) || exit "$NOT_INSTALLED"
   cd "$dir" || exit "$NO_REPLY"
+  if [ "$1" = "--fast" ]; then
+    run_agy -p /usage --output-format json --log-file "$dir/log"
+    if grep -q '"groups"' "$dir/out" && ! grep -qiE 'sign in|signed in|authentication expired' "$dir/out" "$dir/err"; then
+      grep -m1 '^{' "$dir/out" && return 0
+    fi
+  fi
   run_agy --log-file "$dir/log" models
   if grep -qi 'sign in' "$dir/out" "$dir/err"; then
     printf '%s\n' '{"problem":"signed-out"}'
@@ -85,6 +91,6 @@ agy_usage() {
 case "$1" in
   claude) claude_usage ;;
   codex) codex_usage ;;
-  agy) agy_usage ;;
+  agy) agy_usage "$2" ;;
   *) exit "$NO_REPLY" ;;
 esac
