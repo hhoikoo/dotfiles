@@ -226,7 +226,7 @@ export default class TopBar extends View {
   // A row of a popup menu.
   row(id, icon, text, action, extra) {
     const t = theme();
-    return h_flex().id(id).h(31).px(8).gap(9).rounded(7).items_center().text_color(t.foreground).hover((s) => s.bg(t.hover))
+    return h_flex().id(id).h(31).flex_none().px(8).gap(9).rounded(7).items_center().text_color(t.foreground).hover((s) => s.bg(t.hover))
       .on_click(() => { closeOverlay(props().overlay); action(); })
       .child(icon).child(div().flex_1().min_w(0).truncate().child(text)).when(Boolean(extra), (el) => el.child(extra));
   }
@@ -277,18 +277,18 @@ export default class TopBar extends View {
         .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
         .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected)));
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
-      .child(v_flex().id("space-list").max_h(380).overflow_y_scrollbar().children(list))
-      .child(div().mx(4).my(5).h(1).bg(t.border))
+      .child(v_flex().id("space-list").flex_none().h(Math.min(380, list.length * 31)).overflow_y_scrollbar().children(list))
+      .child(div().flex_none().mx(4).my(5).h(1).bg(t.border))
       .children(this.newSpaceRows(t));
   }
 
   // The New space section: a header, then one row per place a space can start: this computer (machine ""), then each other machine by name from machines(). A machine whose layout is not ready is greyed out and inert with a short tag.
   newSpaceRows(t) {
     const plus = () => svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted);
-    const rows = [div().px(8).pt(8).pb(4).text_size(11).text_color(t.dim).child("New space"), this.row("space-new", plus(), "This computer", () => run("space.new", { machine: "" }))];
+    const rows = [div().flex_none().px(8).pt(8).pb(4).text_size(11).text_color(t.dim).child("New space"), this.row("space-new", plus(), "This computer", () => run("space.new", { machine: "" }))];
     for (const m of machines().filter((m) => m.name !== null)) {
       if (m.layout === "ready") rows.push(this.row(`space-new-${m.name}`, plus(), m.name, () => run("space.new", { machine: m.name })));
-      else rows.push(h_flex().id(`space-new-${m.name}`).h(31).px(8).gap(9).items_center().text_color(t.dim).child(plus()).child(div().flex_1().min_w(0).truncate().child(m.name)).child(div().flex_none().text_size(11).child(m.layout === "loading" ? "connecting" : "not connected")));
+      else rows.push(h_flex().id(`space-new-${m.name}`).h(31).flex_none().px(8).gap(9).items_center().text_color(t.dim).child(plus()).child(div().flex_1().min_w(0).truncate().child(m.name)).child(div().flex_none().text_size(11).child(m.layout === "loading" ? "connecting" : "not connected")));
     }
     return rows;
   }
