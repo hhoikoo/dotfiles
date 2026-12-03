@@ -53,3 +53,11 @@ Give file paths in full, starting with / (on a Linux host use the real home dire
 ## Notes
 
 If the kb directory (~/.kb; print it as a full path) exists, read GUIDE.md there at the start of a session. Private notes live there. If it does not exist, ignore this section and the knowledge rules file.
+
+## Rules files
+
+More rules live in `~/.claude/rules`, one file per topic. Claude Code loads them by itself. Codex and agy read this file only, so open the file whose line below fits the task before you start it. A host may hold more files there than the ones listed.
+
+- `~/.claude/rules/workflow.md`: when to delegate to subagents, where findings go, worktrees, privileged commands and terminal input. Read it at the start of any multi-step task.
+- `~/.claude/rules/reporting.md`: how to report after multi-phase or subagent work, and how to keep test evidence. Read it before you write a final report.
+- `~/.claude/rules/knowledge.md`: how to use and write the kb. Read it only when `~/.kb` exists.

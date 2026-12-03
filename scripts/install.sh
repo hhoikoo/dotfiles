@@ -194,9 +194,17 @@ else
       curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
       log "done" "codex"
     fi
+    if have agy; then
+      log skip "agy"
+    elif curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-path; then
+      log "done" "agy"
+    else
+      warn "agy install failed"
+    fi
   else
     have claude || echo "hint: install Claude Code: curl -fsSL https://claude.ai/install.sh | bash"
     have codex || echo "hint: install Codex: curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+    have agy || echo "hint: install agy: brew install --cask antigravity-cli"
   fi
 
   # Herdr: the app where there is a desktop (its installer adds herdr-core), core alone
@@ -233,7 +241,18 @@ fi
 # ------------------------------------------------------------ 5. Directories
 step "5. Directories"
 # Pre-creating these keeps stow from replacing them with a single symlink
-mkdir -p "$HOME/.config" "$HOME/.config/tmux" "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.claude/rules" "$HOME/.claude/agents" "$HOME/.codex"
+mkdir -p "$HOME/.config" "$HOME/.config/tmux" "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.claude/rules" "$HOME/.claude/agents" "$HOME/.codex" "$HOME/.gemini"
+# Herdr core writes its own state next to its templates, so the templates folder must not be a link into the repo
+mkdir -p "$HOME/.config/herdr-core/templates"
+# The Herdr app rewrites files in its folder (AGENTS.md, the .d.ts files, layout state, a mod's jsconfig.json), so each folder that holds stowed files is created first and stow links the files one by one
+herdr_app_pkg=0
+for pkg in "${PKGS[@]}"; do [[ $pkg == herdr-app ]] && herdr_app_pkg=1; done
+if (( herdr_app_pkg )); then
+  mkdir -p "$HOME/.config/herdr-app/layouts" "$HOME/.config/herdr-app/themes" "$HOME/.local/share/herdr-app"
+  for dir in "$REPO"/herdr-app/.config/herdr-app/mods/*/; do
+    mkdir -p "$HOME/.config/herdr-app/mods/$(basename "$dir")"
+  done
+fi
 log ok "directories ready"
 
 # ------------------------------------------------------ 6. Back up and stow
@@ -276,6 +295,23 @@ if ! have stow; then
 fi
 stow -d "$REPO" -t "$HOME" --restow "${PKGS[@]}"
 log ok "stowed: ${PKGS[*]}"
+
+# Herdr refuses a link handler (link.js) that is a symlink out of its folder, so the mods under copied/ are installed as copies. A copy is written only when its content changes, because every write into a mod's folder reloads the mod.
+if (( herdr_app_pkg )); then
+  copied="$REPO/herdr-app/.local/share/herdr-app/copied"
+  while IFS= read -r -d '' f; do
+    rel="${f#"$copied/"}"
+    dst="$HOME/.config/herdr-app/$rel"
+    mkdir -p "$(dirname "$dst")"
+    if [[ ! -L $dst ]] && cmp -s "$f" "$dst"; then
+      log ok "herdr-app/$rel"
+    else
+      rm -f "$dst"
+      install -m 644 "$f" "$dst"
+      log "done" "herdr-app/$rel copied"
+    fi
+  done < <(find "$copied" -type f -print0)
+fi
 
 # ------------------------------------------------------------ 7. Post-stow
 step "7. Post-stow"
@@ -337,6 +373,11 @@ else
   else
     warn "nvim plugins differ from lockfile: $(nvim_stale | tr '\n' ' ')"
   fi
+fi
+# Codex: no update check, no startup notices, no analytics, feedback or OpenTelemetry. Merged into the untracked
+# ~/.codex/config.toml, which also holds per-host trust entries.
+if have python3 && { have codex || [[ -d $HOME/.codex ]]; }; then
+  python3 "$REPO/scripts/codex-config.py" || warn "codex config merge failed"
 fi
 # Agent plugins from github.com/hhoikoo/agent-marketplace (marketplace name: hhoikoo)
 MARKETPLACE_REPO=hhoikoo/agent-marketplace

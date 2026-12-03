@@ -1,0 +1,2 @@
+# Herdr core settings, stowed to ~/.config/herdr-core/config.toml. Terminals that lose their program get a shell in the same folder with the old screen shown above it.
+restore_screen = true

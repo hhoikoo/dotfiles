@@ -81,5 +81,17 @@ fi
 # Per-machine settings, not in the repo (optional)
 [[ -r ~/.config/zsh/local.zsh ]] && source ~/.config/zsh/local.zsh
 
+# Herdr recovery shell: after a crash Herdr gives a kept terminal a fresh shell in the same folder and never reruns the program. An agent stores its resume command in the work.resume label; offer it on the first prompt, run only on Enter.
+if [[ -n ${HC_TERMINAL_ID:-} && -z ${HC_RESUME_OFFERED:-} ]] && (( $+commands[hc] && $+commands[jq] )); then
+  export HC_RESUME_OFFERED=1
+  _herdr_resume="$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -r '.labels["work.resume"] // empty' 2>/dev/null)"
+  if [[ -n $_herdr_resume ]]; then
+    print -P "%F{yellow}Recovered terminal.%f Enter resumes:"
+    print -r -- "  $_herdr_resume"
+    print -z -- "$_herdr_resume"
+  fi
+  unset _herdr_resume
+fi
+
 # Prompt
 eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/config.omp.json)"

@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "Top bar",
+  "palette": [
+    { "title": "Top bar: pin or unpin the current tab", "command": "topbar.pin", "words": "tab pin unpin" }
+  ]
+}

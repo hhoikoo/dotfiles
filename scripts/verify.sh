@@ -185,6 +185,68 @@ if [[ $herdr_mode == core ]] && have_linger="$(loginctl show-user "$USER" -p Lin
   fi
 fi
 
+# 10b. Herdr settings, mods and the agent settings that go with them
+if [[ $herdr_mode != none ]]; then
+  if grep -qx 'restore_screen = true' "$HOME/.config/herdr-core/config.toml" 2>/dev/null; then
+    pass "herdr-core: restore_screen on"
+  else
+    bad "herdr-core: restore_screen = true missing from ~/.config/herdr-core/config.toml; run make link"
+  fi
+  tpl_missing=""
+  for t in claude-opus claude-sonnet codex agy; do
+    [[ -f $HOME/.config/herdr-core/templates/$t.md ]] || tpl_missing+=" $t"
+  done
+  if [[ -z $tpl_missing ]]; then pass "herdr-core: templates claude-opus claude-sonnet codex agy"; else bad "herdr-core: templates missing:$tpl_missing; run make link"; fi
+fi
+if [[ $herdr_mode == app ]]; then
+  app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+  if [[ $(jq -r '.telemetry' "$app_home/settings.json" 2>/dev/null) == false ]]; then
+    pass "herdr app: telemetry off"
+  else
+    bad "herdr app: telemetry is not false in $app_home/settings.json; run make link"
+  fi
+  # Herdr refuses a link handler that is a symlink, so the mods under copied/ are copies that must match the repo
+  copied="$REPO/herdr-app/.local/share/herdr-app/copied"
+  copies_ok=1
+  while IFS= read -r -d '' f; do
+    rel="${f#"$copied/"}"
+    if [[ -L $app_home/$rel ]] || ! cmp -s "$f" "$app_home/$rel"; then
+      bad "herdr app: $app_home/$rel is not an up to date copy; run make link"
+      copies_ok=0
+    fi
+  done < <(find "$copied" -type f -print0)
+  (( copies_ok )) && pass "herdr app: copied files match the repo"
+  if command -v herdr-app >/dev/null 2>&1 || [[ -x $HOME/.local/bin/herdr-app ]]; then
+    check_bin="$(command -v herdr-app 2>/dev/null || echo "$HOME/.local/bin/herdr-app")"
+    mods_bad=""
+    for m in "$REPO"/herdr-app/.config/herdr-app/mods/*/ "$copied"/mods/*/; do
+      HERDR_APP_HOME="$app_home" "$check_bin" check "$app_home/mods/$(basename "$m")" >/dev/null 2>&1 || mods_bad+=" $(basename "$m")"
+    done
+    if [[ -z $mods_bad ]]; then pass "herdr-app check passes for every mod"; else bad "herdr-app check failed for:$mods_bad"; fi
+  fi
+fi
+if command -v python3 >/dev/null 2>&1 && { command -v codex >/dev/null 2>&1 || [[ -d $HOME/.codex ]]; }; then
+  if python3 "$REPO/scripts/codex-config.py" --check; then
+    pass "codex config: update check, notices, analytics, feedback and otel off"
+  else
+    bad "codex config lacks the Herdr settings; run make link"
+  fi
+fi
+if [[ $(jq -r '[.env.DISABLE_ERROR_REPORTING, .env.DISABLE_FEEDBACK_COMMAND, .env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY] | join(",")' "$HOME/.claude/settings.json" 2>/dev/null) == 1,1,1 ]] \
+  && [[ -z $(jq -r '.env.DISABLE_TELEMETRY // empty' "$HOME/.claude/settings.json" 2>/dev/null) ]]; then
+  pass "claude settings: error reporting and feedback off, DISABLE_TELEMETRY unset"
+else
+  bad "claude settings: telemetry variables wrong in ~/.claude/settings.json; run make link"
+fi
+if [[ $(readlink -f "$HOME/.gemini/GEMINI.md" 2>/dev/null) == "$(readlink -f "$HOME/.claude/CLAUDE.md" 2>/dev/null)" && -n $(readlink -f "$HOME/.gemini/GEMINI.md" 2>/dev/null) ]]; then
+  pass "gemini: GEMINI.md and CLAUDE.md are the same file"
+else
+  bad "$HOME/.gemini/GEMINI.md does not link to CLAUDE.md; run make link"
+fi
+if [[ $OS == Linux && $herdr_mode != none ]]; then
+  if cmp -s "$REPO/ssh/rc" "$HOME/.ssh/rc" 2>/dev/null; then pass "ssh: ~/.ssh/rc links the forwarded agent to ~/.ssh/agent.sock"; else warn "ssh: ~/.ssh/rc is missing or differs from ssh/rc; run make ssh"; fi
+fi
+
 # 11. Knowledge base: only when this host has a role in the host config
 host_env="${KB_HOST_ENV:-$HOME/.config/dotfiles/host.env}"
 hget() { sed -n "s/^$1=//p" "$host_env" 2>/dev/null | tail -n 1 | sed -e 's/^["'\'']//' -e 's/["'\'']$//'; }

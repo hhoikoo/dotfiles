@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Usage meter", "palette": [{ "title": "Show usage", "command": "usage-meter.open", "words": "claude codex agy limits quota" }, { "title": "Refresh usage meter", "command": "usage-meter.refresh", "words": "claude codex agy limits quota" }] }

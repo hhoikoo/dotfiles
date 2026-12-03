@@ -24,6 +24,17 @@ do
   -- Locally sync with the OS clipboard; over SSH leave it unset so Nvim's automatic OSC 52 provider kicks in (:h clipboard-osc52)
   if not vim.env.SSH_TTY then vim.schedule(function() vim.o.clipboard = 'unnamedplus' end) end
 
+  -- Terminals in Herdr on a Linux host (a machine added with `hc machine add`) have no SSH_TTY, so Nvim does not pick its OSC 52 provider by itself. The first line above already turns on unnamedplus there. Copy with OSC 52, and paste from the unnamed register because most terminals do not answer the OSC 52 read (:h clipboard-osc52)
+  if vim.env.HC_TERMINAL_ID and not vim.env.SSH_TTY and vim.uv.os_uname().sysname == 'Linux' then
+    local osc52 = require 'vim.ui.clipboard.osc52'
+    local function paste() return { vim.fn.split(vim.fn.getreg '', '\n'), vim.fn.getregtype '' } end
+    vim.g.clipboard = {
+      name = 'OSC 52',
+      copy = { ['+'] = osc52.copy '+', ['*'] = osc52.copy '*' },
+      paste = { ['+'] = paste, ['*'] = paste },
+    }
+  end
+
   vim.o.breakindent = true
   vim.o.undofile = true
   vim.o.ignorecase = true -- case-insensitive search unless \C or a capital letter is used
