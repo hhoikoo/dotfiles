@@ -85,6 +85,8 @@ function setPinned(_space, id, on) {
 }
 
 // Where a popup opens under an element: its left edge at the element's left edge, its top 6 px (logical) below the element's bottom (the bar's lower edge for a tab, the chip, the + and the space dropdown button). `b` is the element's bounds from a mouse event. Mouse bounds and the overlay's `at` are both in window px, which the zoom does not scale (checked: the same `at` lands on the same window position at zoom 1 and 1.2), so they are used as they are and only the gap is scaled. With no bounds (the element is not painted yet) the popup opens at the pointer.
+// Height of the space dropdown: padding 10, the list (31 a row, at most 380), the divider 11, the header 28, 31 a row for this computer and each other machine, and 4 spare.
+const spacesHeight = () => 10 + Math.min(380, spaces().length * 31) + 11 + 28 + (1 + machines().filter((m) => m.name !== null).length) * 31 + 4;
 const under = (b) => (b ? { at: { x: b.x, y: b.y + b.height + 6 * settings().zoom } } : {});
 
 // The label and lead pane of a tab, for the list of tabs put away.
@@ -276,20 +278,17 @@ export default class TopBar extends View {
         .child(`${s.tabs.length}`)).when(s.active, (el) => el.bg(t.selected)));
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .child(v_flex().id("space-list").max_h(380).overflow_y_scrollbar().children(list))
-      .child(div().mx(7).my(4).h(1).bg(t.border))
+      .child(div().mx(4).my(5).h(1).bg(t.border))
       .children(this.newSpaceRows(t));
   }
 
-  // New space rows: one when this computer is the only machine; else one for this computer (machine "") and one per other machine, greyed out and inert while that machine is not connected.
+  // The New space section: a header, then one row per place a space can start: this computer (machine ""), then each other machine by name from machines(). A machine whose layout is not ready is greyed out and inert with a short tag.
   newSpaceRows(t) {
     const plus = () => svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted);
-    const others = machines().filter((m) => m.name !== null);
-    if (!others.length) return [this.row("space-new", plus(), "New space", () => run("space.new"))];
-    const rows = [this.row("space-new", plus(), "New space on this Mac", () => run("space.new", { machine: "" }))];
-    for (const m of others) {
-      const text = `New space on ${m.name}`;
-      if (m.layout === "ready") rows.push(this.row(`space-new-${m.name}`, plus(), text, () => run("space.new", { machine: m.name })));
-      else rows.push(h_flex().id(`space-new-${m.name}`).h(31).px(8).gap(9).items_center().text_color(t.dim).child(plus()).child(div().flex_1().min_w(0).truncate().child(text)).child(div().flex_none().text_size(11).child(m.layout === "loading" ? "connecting" : "not connected")));
+    const rows = [div().px(8).pt(8).pb(4).text_size(11).text_color(t.dim).child("New space"), this.row("space-new", plus(), "This computer", () => run("space.new", { machine: "" }))];
+    for (const m of machines().filter((m) => m.name !== null)) {
+      if (m.layout === "ready") rows.push(this.row(`space-new-${m.name}`, plus(), m.name, () => run("space.new", { machine: m.name })));
+      else rows.push(h_flex().id(`space-new-${m.name}`).h(31).px(8).gap(9).items_center().text_color(t.dim).child(plus()).child(div().flex_1().min_w(0).truncate().child(m.name)).child(div().flex_none().text_size(11).child(m.layout === "loading" ? "connecting" : "not connected")));
     }
     return rows;
   }
@@ -377,7 +376,7 @@ export default class TopBar extends View {
     };
     const switcher = h_flex().id("space-switcher").h(26).px(8).gap(7).flex_none().items_center().rounded(6).text_size(12.8).bg(t.raised).text_color(t.foreground)
       .hover((s) => s.bg(t.hover)).on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.switcherBounds = e.bounds; })
-      .on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, ...under(this.switcherBounds), props: { popup: "spaces" } }))
+      .on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, height: spacesHeight(), ...under(this.switcherBounds), props: { popup: "spaces" } }))
       .child(div().size(9).flex_none().rounded(5).bg(color))
       .child(div().max_w(180).truncate().child(space?.name ?? "No space"))
       .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).flex_none().text_color(t.dim));
