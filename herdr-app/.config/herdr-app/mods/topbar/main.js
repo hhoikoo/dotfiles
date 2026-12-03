@@ -1,6 +1,6 @@
 // The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, an optional space switcher, the tab strip, then + (opens `new-menu-plus`), Go to (the picker, the search button the sidebar had) and the Files and Agents panel buttons.
 // Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
-// A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Pinning also moves the tab behind the last pinned one with tab.move so the tab order that keys and tab.next follow matches the bar.
+// A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, and does nothing while a tab is being dragged.
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
@@ -51,14 +51,14 @@ function spaceColor(t, s) {
 // A colour with an alpha byte (0 to 255) when it is #rrggbb, else unchanged.
 const tint = (hex, alpha) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + alpha.toString(16).padStart(2, "0") : hex);
 
-// Pin or unpin a tab, and keep the pinned ones at the front of its space.
-function setPinned(space, id, on) {
+// Pin or unpin a tab; the reconcile timer in init() then puts the pinned ones at the front of Herdr's own tab order.
+function setPinned(_space, id, on) {
   const rest = stored().filter((p) => p !== id);
   setShared("topbar.pins", on ? [...rest, id] : rest);
-  if (!on) return;
-  const before = space.tabs.filter((c) => c.id !== id && rest.includes(c.id)).length;
-  if (space.tabs.findIndex((c) => c.id === id) !== before) run("tab.move", { id, index: before + 1 });
 }
+
+// The tabs in the order the bar shows them: pinned first, each group in tab order.
+const shownOrder = (tabs, pinned) => [...tabs.filter((c) => pinned.includes(c.id)), ...tabs.filter((c) => !pinned.includes(c.id))];
 
 export default class TopBar extends View {
   init(_props, cx) {
@@ -80,6 +80,17 @@ export default class TopBar extends View {
         }
         cx.notify();
       }
+    });
+    // Keep Herdr's tab order equal to the shown order. One tab.move per pass, and no new move until the last one has shown up in the tab list (or 2 s have passed), so a slow update is never answered with a second move.
+    cx.timer.every(300, () => {
+      if (this.pressed !== null) return;
+      const tabs = spaces().find((p) => p.active)?.tabs ?? [];
+      const want = shownOrder(tabs, pins());
+      const at = want.findIndex((c, i) => c.id !== tabs[i].id);
+      if (at < 0) { this.moved = null; return; }
+      if (this.moved && this.moved.id === want[at].id && this.moved.index === at + 1 && Date.now() - this.moved.at < 2000) return;
+      this.moved = { id: want[at].id, index: at + 1, at: Date.now() };
+      run("tab.move", { id: want[at].id, index: at + 1 });
     });
     // Forget pins of tabs that are gone, but not while a machine's tabs may still be loading.
     cx.timer.every(10000, () => {
@@ -164,7 +175,7 @@ export default class TopBar extends View {
 
     // The active space's tabs, pinned first (each group in the tab order).
     const tabs = space?.tabs ?? [];
-    const shown = [...tabs.filter((c) => pinned.includes(c.id)), ...tabs.filter((c) => !pinned.includes(c.id))];
+    const shown = shownOrder(tabs, pinned);
     const color = space ? spaceColor(t, space) : t.border;
     const item = (c) => {
       const lead = panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
@@ -182,7 +193,7 @@ export default class TopBar extends View {
           const from = this.pressed; this.pressed = null;
           // Dragging reorders within the pinned tabs or within the others, never across.
           if (from !== null && from !== c.id) {
-            if (pinned.includes(from) === pin) run("tab.move", { id: from, index: tabs.findIndex((x) => x.id === c.id) + 1 });
+            if (pinned.includes(from) === pin) run("tab.move", { id: from, index: shown.findIndex((x) => x.id === c.id) + 1 });
           } else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 200, props: { popup: "tab", id: c.id, space: space.id } }); })
