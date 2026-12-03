@@ -195,9 +195,12 @@ else
       curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
       log "done" "codex"
     fi
+    # The agy bootstrap script takes no --skip-path; it ends by running "agy install", which takes --skip-path and --skip-aliases, so both are added there and the stowed shell profiles stay untouched
+    # shellcheck disable=SC2016 # $BINARY_PATH is text in the downloaded script, not a variable here
+    agy_flags='s/"$BINARY_PATH" install/"$BINARY_PATH" install --skip-path --skip-aliases/'
     if have agy; then
       log skip "agy"
-    elif curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --skip-path; then
+    elif curl -fsSL https://antigravity.google/cli/install.sh | sed "$agy_flags" | bash && [[ -x $HOME/.local/bin/agy ]]; then
       log "done" "agy"
     else
       warn "agy install failed"
