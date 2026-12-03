@@ -224,13 +224,24 @@ export default class UsageMeter extends View {
     if (!todo.length) return;
     todo.forEach((a) => this.busy.add(a.id));
     setShared(KEY, { ...state(), busy: [...this.busy] });
-    for (const agent of todo) {
-      const agents = { ...state().agents, [agent.id]: await ask(agent, state().agents[agent.id]) };
-      this.busy.delete(agent.id);
-      setShared(KEY, { ...state(), agents, busy: [...this.busy] });
+    try {
+      for (const agent of todo) {
+        try {
+          const record = await ask(agent, state().agents[agent.id]);
+          // Read the agents after the await, so a result an overlapping poll of another agent published meanwhile is kept.
+          setShared(KEY, { ...state(), agents: { ...state().agents, [agent.id]: record } });
+        } finally {
+          this.busy.delete(agent.id);
+          setShared(KEY, { ...state(), busy: [...this.busy] });
+        }
+      }
+      if (all) setShared(KEY, { ...state(), polledAt: Date.now() });
+    } finally {
+      // A throw above never leaves an agent marked as being polled, which would skip it for good and stop the auto refresh.
+      todo.forEach((a) => this.busy.delete(a.id));
+      setShared(KEY, { ...state(), busy: [...this.busy] });
+      cx.notify();
     }
-    if (all) setShared(KEY, { ...state(), polledAt: Date.now() });
-    cx.notify();
   }
 
   // Opens the popup, or closes it when it is open. A press outside a popup closes it before this handler may run, so the popup copy stamps "popupClosedAt" in close(): a press within 300 ms of that stamp is the one that closed it and does not reopen it. When the stamp is not there yet the popup still reads as open, and closing it again is harmless, so either order ends closed.
