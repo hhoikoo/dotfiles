@@ -1,5 +1,5 @@
-// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, then the tab strip, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits inside the strip, directly right of the last tab of the shown space, in both modes. The bar has no new space button in either mode: New space is the last row of the switcher dropdown, and the space.new command is in the command palette. In groups mode the strip is each space's chip, with the shown space's tabs and the new tab + after them. In switcher mode the strip is the space dropdown, then the shown space's tabs and the new tab +.
-// Each space has one colour, shown by its chip, the switcher dot and the spaces popup through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 18 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready). Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
+// The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, the space dropdown (a colour dot, the current space's name and a chevron; its popup lists the spaces and New space), the shown space's tabs, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits in the strip, directly right of the last tab of the shown space. The bar has no new space button: New space is the last row of the dropdown, and the space.new command is in the command palette.
+// Each space has one colour, shown by the dropdown dot, the spaces popup and the active tab's border through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 18 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready).
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
@@ -30,15 +30,13 @@ function label(tab, lead) {
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 
-const MODES = ["groups", "switcher"];
-const mode = () => (MODES.includes(shared("topbar.mode")) ? shared("topbar.mode") : "groups");
 // Pins the owner set, kept in shared state.
 const stored = () => (Array.isArray(shared("topbar.pins")) ? shared("topbar.pins") : []);
 // A tab holding an orchestration master (a terminal labelled work.role=master by the work plugin) is always pinned, so the pin follows the label to a successor master.
 const masterTabs = () => terminals().filter((t) => t.labels?.["work.role"] === "master" && t.labels?.["herdr.tab"]).map((t) => t.labels["herdr.tab"]);
 const pins = () => [...new Set([...stored(), ...masterTabs()])];
 
-// The 18 space colours, picked for distance on the jellybeans theme (CIE Lab distance of at least 20 between any two, each readable as a border, chip and dot with white text). The first six are what the spaces mod's avatars use for a stored theme colour name, so a space keeps its colour; the other twelve are named here and order matters: the remembered choice in `topbar.space.colors` is an index into this list, so only ever append.
+// The 18 space colours, picked for distance on the jellybeans theme (CIE Lab distance of at least 20 between any two, each readable as a border and dot with white text). The first six are what the spaces mod's avatars use for a stored theme colour name, so a space keeps its colour; the other twelve are named here and order matters: the remembered choice in `topbar.space.colors` is an index into this list, so only ever append.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a", yellow: "#aea029", magenta: "#cf30cf", ocean: "#2986ae", lime: "#6bae29", brown: "#967440", rose: "#bf6969", orchid: "#b669bf", moss: "#7c9640", amber: "#cf8f30", purple: "#a151d6", red: "#d65151", steel: "#6983bf" };
 const PALETTE = Object.values(MARK);
 // The colour the owner set for a space in shared state `space.colors` (a hex value or a theme colour name), else null.
@@ -49,7 +47,7 @@ function ownerColor(t, id) {
 }
 // Palette indexes this mod gave spaces, in shared state `topbar.space.colors` (id to index).
 const remembered = () => { const m = shared("topbar.space.colors"); return m && typeof m === "object" && !Array.isArray(m) ? m : {}; };
-// The colour of every open space as { colors: Map id to colour, fresh: { id: palette index } }, where fresh holds the choices not yet remembered. The owner's colour wins, then the remembered one; a space with neither gets the first palette colour no other space shows, or the least used one past 6 spaces. It only reads shared state: the timer in init() writes `fresh`, so every view (bar, chips, spaces popup) shows the same colour at once and a colour never changes once given.
+// The colour of every open space as { colors: Map id to colour, fresh: { id: palette index } }, where fresh holds the choices not yet remembered. The owner's colour wins, then the remembered one; a space with neither gets the first palette colour no other space shows, or the least used one past 6 spaces. It only reads shared state: the timer in init() writes `fresh`, so every view (bar, spaces popup) shows the same colour at once and a colour never changes once given.
 function assignColors(t, all) {
   const mem = remembered(), colors = new Map(), fresh = {};
   for (const s of all) {
@@ -68,8 +66,6 @@ function assignColors(t, all) {
   return { colors, fresh };
 }
 const spaceColor = (t, s) => assignColors(t, spaces()).colors.get(s.id) ?? PALETTE[0];
-// A colour with an alpha byte (0 to 255) when it is #rrggbb, else unchanged.
-const tint = (hex, alpha) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + alpha.toString(16).padStart(2, "0") : hex);
 
 // Pin or unpin a tab; the reconcile timer in init() then puts the pinned ones at the front of Herdr's own tab order.
 function setPinned(_space, id, on) {
@@ -89,12 +85,11 @@ export default class TopBar extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     if (checking()) return;
-    // topbar.mode and topbar.pin from keys.json and the palette.
+    // topbar.pin from keys.json and the palette.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "mode") setShared("topbar.mode", mode() === "groups" ? "switcher" : "groups");
-        else if (c === "pin") {
+        if (c === "pin") {
           const space = spaces().find((p) => p.active), tab = space?.tabs.find((x) => x.active);
           if (tab) setPinned(space, tab.id, !pins().includes(tab.id));
         }
@@ -198,9 +193,7 @@ export default class TopBar extends View {
     if (this.popup === "tab") return this.tabMenu();
     if (this.popup === "spaces") return this.spacesMenu();
     const t = theme();
-    const all = spaces();
-    const space = all.find((p) => p.active);
-    const grouped = mode() === "groups";
+    const space = spaces().find((p) => p.active);
     const pinned = pins();
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -219,7 +212,7 @@ export default class TopBar extends View {
         // A pinned tab keeps its full width; the others start at 170 and shrink to 96 before the strip scrolls.
         .when(pin, (el) => el.flex_none())
         .when(!pin, (el) => el.w(170).min_w(96).flex_shrink_1())
-        .border(1).border_color(c.active ? color : grouped ? tint(color, 0x55) : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
+        .border(1).border_color(c.active ? color : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover((s) => s.bg(t.hover))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; this.pressedAt = Date.now(); if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
@@ -238,40 +231,18 @@ export default class TopBar extends View {
         .when(c.active && !pin, (el) => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
 
-    // The group label of a space: solid when it is the shown one, a tint with a count when collapsed.
-    const chip = (s) => {
-      const c = spaceColor(t, s);
-      return h_flex().id(`group-${s.id}`).h(24).px(9).gap(6).rounded(6).items_center().flex_none().text_size(12).font_semibold()
-        .bg(s.active ? c : tint(c, 0x40)).text_color(s.active ? "#ffffff" : t.foreground).hover((e) => e.bg(s.active ? c : tint(c, 0x66)))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (e.click_count === 2) run("space.rename", { id: s.id }); else if (!s.active) run("space.select", { id: s.id }); })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "space", target: { id: s.id } } }); })
-        .child(div().max_w(140).truncate().child(s.name))
-        .when(!s.active && (s.status === "blocked" || s.status === "done"), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[s.status])))
-        .when(!s.active, (el) => el.child(div().text_size(11).font_normal().text_color(t.muted).child(`${s.tabs.length}`)));
-    };
-
     // The strip's children, and where the active tab is among them (scroll_to_item counts children).
     const kids = [];
     let activeKid = -1;
-    const newTab = () => button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })).tooltip("New tab");
-    const addTabs = () => {
-      const lastPinned = shown.filter((c) => pinned.includes(c.id)).length;
-      shown.forEach((c, i) => {
-        if (c.active) activeKid = kids.length;
-        kids.push(item(c));
-        if (lastPinned && i === lastPinned - 1 && i < shown.length - 1) kids.push(div().id("pin-divider").w(1).h(16).flex_none().mx(2).bg(t.border));
-      });
-      kids.push(newTab());
-    };
-    if (grouped) {
-      for (const s of all) {
-        kids.push(chip(s));
-        if (s.active) addTabs();
-        kids.push(div().id(`gap-${s.id}`).w(4).flex_none());
-      }
-    } else addTabs();
+    const lastPinned = shown.filter((c) => pinned.includes(c.id)).length;
+    shown.forEach((c, i) => {
+      if (c.active) activeKid = kids.length;
+      kids.push(item(c));
+      if (lastPinned && i === lastPinned - 1 && i < shown.length - 1) kids.push(div().id("pin-divider").w(1).h(16).flex_none().mx(2).bg(t.border));
+    });
+    kids.push(button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })).tooltip("New tab"));
 
-    const key = `${activeKid}:${shown.find((c) => c.active)?.id}:${space?.id}:${grouped}`;
+    const key = `${activeKid}:${shown.find((c) => c.active)?.id}:${space?.id}`;
     if (key !== this.selected) { this.selected = key; if (activeKid >= 0) this.scroll.scroll_to_item(activeKid); }
 
     const root = layout(), w = window();
@@ -301,7 +272,7 @@ export default class TopBar extends View {
 
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(6).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
-      .when(!grouped, (el) => el.child(switcher))
+      .child(switcher)
       .child(h_flex().id("tab-scroll").flex_1().min_w(120).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (activeKid >= 0) { this.scroll.scroll_to_item(activeKid); cx.notify(); } })
         .children(kids))
