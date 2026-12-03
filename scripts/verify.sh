@@ -232,6 +232,32 @@ if command -v python3 >/dev/null 2>&1 && { command -v codex >/dev/null 2>&1 || [
     bad "codex config lacks the Herdr settings; run make link"
   fi
 fi
+# Agent plugins and user skills for Codex and agy (the tools installed on this host)
+if command -v codex >/dev/null 2>&1; then
+  if codex plugin list -m hhoikoo 2>/dev/null | grep -qE '^work@hhoikoo +installed'; then
+    pass "codex: plugin work@hhoikoo installed"
+  else
+    bad "codex: plugin work@hhoikoo not installed; run make link"
+  fi
+fi
+if command -v agy >/dev/null 2>&1; then
+  if agy plugin list 2>/dev/null | grep -qE '^- work \(enabled\)'; then
+    pass "agy: plugin work installed and enabled"
+  else
+    bad "agy: plugin work not installed or disabled; run make link"
+  fi
+fi
+for tool_dir in "codex:${CODEX_HOME:-$HOME/.codex}/skills" "agy:$HOME/.gemini/config/skills"; do
+  tool="${tool_dir%%:*}"; dir="${tool_dir#*:}"
+  command -v "$tool" >/dev/null 2>&1 || continue
+  skills_bad=""; skills_n=0
+  for s in "$REPO"/claude/.claude/skills/*/; do
+    [[ -f $s/SKILL.md ]] || continue
+    n="$(basename "$s")"; skills_n=$((skills_n + 1))
+    [[ -L $dir/$n && $(readlink -f "$dir/$n") == "$(readlink -f "$DOTFILES/claude/.claude/skills/$n")" ]] || skills_bad+=" $n"
+  done
+  if [[ -z $skills_bad ]]; then pass "$tool: $skills_n user skills linked in $dir"; else bad "$tool: user skills not linked in $dir:$skills_bad; run make link"; fi
+done
 if [[ $(jq -r '[.env.DISABLE_ERROR_REPORTING, .env.DISABLE_FEEDBACK_COMMAND, .env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY] | join(",")' "$HOME/.claude/settings.json" 2>/dev/null) == 1,1,1 ]] \
   && [[ -z $(jq -r '.env.DISABLE_TELEMETRY // empty' "$HOME/.claude/settings.json" 2>/dev/null) ]]; then
   pass "claude settings: error reporting and feedback off, DISABLE_TELEMETRY unset"
