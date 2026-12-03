@@ -19,7 +19,7 @@ const TABLE = [
   ["p", "previous tab", () => run("tab.prev", {})],
   ["x", "close pane", () => run("pane.close", {})],
   [",", "rename tab", () => run("tab.rename", {})],
-  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), `tab ${n}`, () => run("tab.select", { index: n })]),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), `tab ${n}`, () => run(`topbar.select:${n}`)]),
 ];
 const ACTIONS = new Map(TABLE.map(([key, , fn]) => [key, fn]));
 

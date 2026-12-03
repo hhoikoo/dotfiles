@@ -1,7 +1,7 @@
 // The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, the space dropdown (a colour dot, the current space's name and a chevron; its popup lists the spaces and New space), the shown space's tabs, then Go to (the picker, the search button the sidebar had) and the panel buttons: Changes (git branch icon), Files (file icon), both icon only with a tooltip, then Agents (icon and text). The new tab + (opens `new-menu-plus`) sits in the strip, directly right of the last tab of the shown space. The bar has no new space button: New space is the last row of the dropdown, and the space.new command is in the command palette.
 // Each space has one colour, shown by the dropdown dot, the spaces popup and the active tab's border through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 18 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready).
-// The colour can be picked in two places, both through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` (so it wins over the automatic choice and Herdr's own views agree): the colour dot of each row in the spaces popup opens a row of the 18 palette colours under that row, and the top of the tab right click menu shows the same dots for the tab's space, the current colour ringed. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 20 px inside a 28 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
-// A tab can be put away (right click menu, Put away, tab.settle; not offered for the last unsettled tab of its space, which would leave the strip empty): it keeps running and leaves the strip, and after the + a chip `N away` appears while the shown space has settled tabs. The chip opens a popup (props { popup: "away" }) listing them with icon, name and status; a click runs tab.unsettle and tab.select. Herdr brings a settled tab back by itself when an agent in it needs the person. The order reconcile and the drag index work on the unsettled tabs only, because tab.move and Cmd+N count positions among them. Pinned tabs can be put away too and stay pinned.
+// The colour can be picked in two places, both through `setSpaceColor`, which writes the hex value into the owner's shared state `space.colors` (so it wins over the automatic choice and Herdr's own views agree): the colour dot of each row in the spaces popup opens a row of the 18 palette colours under that row, and the top of the tab right click menu shows the same dots for the tab's space, the current colour ringed. A hollow 19th dot removes the owner's entry and so gives the automatic colour back. The dots are 14 px inside a 20 px target with a 2 px ring, in rows of 7, and show the colour's name as tooltip.
+// Cmd+1..9 and the prefix digits run the topbar.select command (keys.json, the prefix mod), which selects the Nth shown tab if it exists and otherwise does nothing; Herdr's own tab.select:N would show a failure toast for a missing tab. The tab right click menu opens with its left edge on the clicked tab's left edge and just under the bar, and the N away popup the same under its chip, from the bounds a mouse event reports. A tab can be put away (right click menu, Put away, tab.settle; not offered for the last unsettled tab of its space, which would leave the strip empty): it keeps running and leaves the strip, and after the + a chip `N away` appears while the shown space has settled tabs. The chip opens a popup (props { popup: "away" }) listing them with icon, name and status; a click runs tab.unsettle and tab.select. Herdr brings a settled tab back by itself when an agent in it needs the person. The order reconcile and the drag index work on the unsettled tabs only, because tab.move and Cmd+N count positions among them. Pinned tabs can be put away too and stay pinned.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
@@ -84,6 +84,9 @@ function setPinned(_space, id, on) {
   setShared("topbar.pins", on ? [...rest, id] : rest);
 }
 
+// Where a popup opens under an element: its left edge at the element's left edge, its top 6 px below the element's bottom (the bar's lower edge for a tab or the chip). `b` is the element's bounds from a mouse event, in window px, so they are divided by the zoom; with no bounds (the element is not painted yet) the popup opens at the pointer.
+const under = (b) => (b ? { at: { x: b.x / settings().zoom, y: (b.y + b.height) / settings().zoom + 6 } } : {});
+
 // The label and lead pane of a tab, for the list of tabs put away.
 const leadOf = (c) => panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
 
@@ -103,6 +106,11 @@ export default class TopBar extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        // topbar.select:N from keys.json and the prefix mod: the Nth tab the bar shows (unsettled, pinned first); with no such tab nothing happens, so Cmd+N past the last tab raises no error.
+        if (typeof c === "string" && c.startsWith("select:")) {
+          const tab = shownOrder((spaces().find((p) => p.active)?.tabs ?? []).filter((x) => !x.settled), pins())[Number(c.slice(7)) - 1];
+          if (tab) run("tab.select", { id: tab.id });
+        }
         if (c === "pin") {
           const space = spaces().find((p) => p.active), tab = space?.tabs.find((x) => x.active);
           if (tab) setPinned(space, tab.id, !pins().includes(tab.id));
@@ -169,17 +177,17 @@ export default class TopBar extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  // The colour picker: the 18 palette dots in rows of 7 (7, 7 and 5 with the 19th), each a 20 px dot inside a 28 px target with a 2 px ring; the current colour has the ring in the foreground colour. The hollow 19th dot gives the automatic colour back. A dot's tooltip is its colour name. `pick(hex | null)` runs on a click.
+  // The colour picker: the 18 palette dots in rows of 7 (7, 7 and 5 with the 19th), each a 14 px dot inside a 20 px target with a 2 px ring; the current colour has the ring in the foreground colour. The hollow 19th dot gives the automatic colour back. A dot's tooltip is its colour name. `pick(hex | null)` runs on a click.
   swatches(t, current, pick) {
-    const dot = (c, i) => div().id(`swatch-${i}`).size(28).flex_none().flex().items_center().justify_center().rounded(14).cursor_pointer()
+    const dot = (c, i) => div().id(`swatch-${i}`).size(20).flex_none().flex().items_center().justify_center().rounded(10).cursor_pointer()
       .border(2).border_color(c === current ? t.foreground : t.popover)
       .hover((s) => s.border_color(c === current ? t.foreground : t.dim))
       .on_click((_e, cx) => { cx.stop_propagation(); pick(c); })
       .tooltip(c === null ? "Automatic colour" : NAMES[i])
-      .child(c === null ? div().size(20).rounded(10).flex().items_center().justify_center().border(1).border_color(t.dim).child(svg("mods/pane/close.svg").size(10).text_color(t.dim)) : div().size(20).rounded(10).bg(c));
+      .child(c === null ? div().size(14).rounded(7).flex().items_center().justify_center().border(1).border_color(t.dim).child(svg("mods/pane/close.svg").size(8).text_color(t.dim)) : div().size(14).rounded(7).bg(c));
     const all = [...PALETTE, null];
-    const rows = [0, 7, 14].map((from) => h_flex().gap(6).children(all.slice(from, from + 7).map((c, k) => dot(c, from + k))));
-    return v_flex().gap(6).children(rows);
+    const rows = [0, 7, 14].map((from) => h_flex().gap(4).children(all.slice(from, from + 7).map((c, k) => dot(c, from + k))));
+    return v_flex().gap(4).children(rows);
   }
 
   // A row of a popup menu.
@@ -288,7 +296,7 @@ export default class TopBar extends View {
             if (pinned.includes(from) === pin) run("tab.move", { id: from, index: shown.findIndex((x) => x.id === c.id) + 1 });
           } else run("tab.select", { id: c.id });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 252, props: { popup: "tab", id: c.id, space: space.id } }); })
+        .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openOverlay({ mod: "topbar", kind: "popup", width: 200, ...under(e.bounds), props: { popup: "tab", id: c.id, space: space.id } }); })
         .when(pin, (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(11).flex_none().text_color(t.dim)))
         .when(Boolean(program?.icon), (el) => el.child(program.tint ? svg(program.icon).size(14).flex_none().text_color(t.muted) : image(program.icon).size(14).flex_none()))
         .child(div().flex_1().min_w(0).when(pin, (el) => el.flex_none().max_w(170)).truncate().child(c.zoomed ? `${name} Z` : name))
@@ -308,7 +316,8 @@ export default class TopBar extends View {
     });
     kids.push(button("tab-new", "+", () => openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 512 })).tooltip("New tab"));
     if (away.length) kids.push(h_flex().id("away-chip").h(22).px(8).flex_none().items_center().rounded(11).text_size(11.5).bg(t.raised).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", stop).on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, props: { popup: "away", space: space.id } }))
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.chipBounds = e.bounds; })
+      .on_click(() => openOverlay({ mod: "topbar", kind: "popup", width: 260, ...under(this.chipBounds), props: { popup: "away", space: space.id } }))
       .tooltip("Tabs put away").child(`${away.length} away`));
 
     const key = `${activeKid}:${shown.find((c) => c.active)?.id}:${space?.id}`;
@@ -345,7 +354,9 @@ export default class TopBar extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(120).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (activeKid >= 0) { this.scroll.scroll_to_item(activeKid); cx.notify(); } })
         .children(kids))
-      .child(button("goto", svg("mods/workspace-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" })))
+      // Go to is drawn like the panel buttons: same height, padding, muted colour, 14 px icon and hover background.
+      .child(h_flex().id("goto").h(26).px(8).flex_none().items_center().rounded(6).bg(t.chrome).text_color(t.muted).hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", stop).on_click(() => run("mod.open", { name: "picker" })).tooltip("Go to").child(svg("mods/workspace-chrome/search.svg").size(14)))
       .when(enabled.includes("changes"), (el) => el.child(panelButton("changes", "", "mods/workspace-chrome/git-branch.svg", "Changes")))
       .when(enabled.includes("files"), (el) => el.child(panelButton("files", "", "mods/files/file.svg", "Files")))
       .when(enabled.includes("agents"), (el) => el.child(panelButton("agents", "Agents", "icons/agent.svg")))
