@@ -1,5 +1,5 @@
 // The top bar of the Herdr-Plus layout, which has no left sidebar. It replaces Herdr's `tabs` mod (our earlier clone `tabs-plus` is gone). Left to right: room for the macOS window buttons, then the tab strip, then Go to (the picker, the search button the sidebar had) and the Files and Agents panel buttons. The new tab + (opens `new-menu-plus`) sits inside the strip, directly right of the last tab of the shown space, in both modes. The bar has no new space button in either mode: New space is the last row of the switcher dropdown, and the space.new command is in the command palette. In groups mode the strip is each space's chip, with the shown space's tabs and the new tab + after them. In switcher mode the strip is the space dropdown, then the shown space's tabs and the new tab +.
-// Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
+// Each space has one colour, shown by its chip, the switcher dot and the spaces popup through the one function `spaceColor`: the owner's colour in shared state `space.colors` wins, else the colour this mod remembered in `topbar.space.colors`, else the first palette colour no other open space shows (the least used one past 6 spaces), written once by a timer and forgotten when the space is gone (only while every machine's layout is ready). Two space modes, chosen with the `topbar.mode` command (bound in keys.json, also in the command palette) and remembered in shared state `topbar.mode`: "groups" draws one strip with every space's tabs as a coloured group with a label chip, only the active space's group expanded and the others collapsed to their chip (click a chip to switch space); "switcher" shows a dropdown with the current space's name at the left and only that space's tabs.
 // A tab can be pinned (right click menu, or the `topbar.pin` command for the shown tab). Pinned ids are kept in shared state `topbar.pins`. Pinned tabs come first, keep their full width and show no close button; the others shrink to a minimum width, then the strip scrolls sideways. Herdr's own tab order is what Cmd+1..9, the prefix digits, tab.next and tab.prev follow, so the mod keeps that order equal to the order shown (pinned first, each group in tab order): every 300 ms it compares the active space's tab order with the shown one and, on the first difference, moves that one tab into place with tab.move. This covers manual pins, tabs pinned by the work.role=master label, and tabs created later (background worker tabs, the default shell tab of a new space). It makes at most one move per pass, waits for the move to show up before the next, resends a move Herdr did not apply at most 3 times and then stops until the tab list changes, and does nothing while a tab is being dragged (a press with no release seen is forgotten after 3 s, since a release outside the bar is not visible to the mod).
 // The same mod is the popups: a copy opened with props { popup: "tab" | "spaces" } draws a menu instead of the bar.
 import { View, div, svg, image } from "gpui-kit";
@@ -38,16 +38,36 @@ const stored = () => (Array.isArray(shared("topbar.pins")) ? shared("topbar.pins
 const masterTabs = () => terminals().filter((t) => t.labels?.["work.role"] === "master" && t.labels?.["herdr.tab"]).map((t) => t.labels["herdr.tab"]);
 const pins = () => [...new Set([...stored(), ...masterTabs()])];
 
-// What the spaces mod's avatars use for a stored colour name, so a space keeps its colour; a space without one gets a colour from its id.
+// What the spaces mod's avatars use for a stored colour name, so a space keeps its colour.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 const PALETTE = Object.values(MARK);
-function spaceColor(t, s) {
-  const stored = (shared("space.colors") ?? {})[s.id];
-  if (stored) return stored.startsWith("#") ? stored : (MARK[stored] ?? t[stored] ?? PALETTE[0]);
-  let h = 0;
-  for (const ch of s.id) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+// The colour the owner set for a space in shared state `space.colors` (a hex value or a theme colour name), else null.
+function ownerColor(t, id) {
+  const stored = (shared("space.colors") ?? {})[id];
+  if (!stored) return null;
+  return stored.startsWith("#") ? stored : (MARK[stored] ?? t[stored] ?? PALETTE[0]);
 }
+// Palette indexes this mod gave spaces, in shared state `topbar.space.colors` (id to index).
+const remembered = () => { const m = shared("topbar.space.colors"); return m && typeof m === "object" && !Array.isArray(m) ? m : {}; };
+// The colour of every open space as { colors: Map id to colour, fresh: { id: palette index } }, where fresh holds the choices not yet remembered. The owner's colour wins, then the remembered one; a space with neither gets the first palette colour no other space shows, or the least used one past 6 spaces. It only reads shared state: the timer in init() writes `fresh`, so every view (bar, chips, spaces popup) shows the same colour at once and a colour never changes once given.
+function assignColors(t, all) {
+  const mem = remembered(), colors = new Map(), fresh = {};
+  for (const s of all) {
+    const own = ownerColor(t, s.id);
+    if (own) colors.set(s.id, own);
+    else if (PALETTE[mem[s.id]]) colors.set(s.id, PALETTE[mem[s.id]]);
+  }
+  for (const s of all) {
+    if (colors.has(s.id)) continue;
+    const used = new Map(PALETTE.map((c) => [c, 0]));
+    for (const c of colors.values()) if (used.has(c)) used.set(c, used.get(c) + 1);
+    const pick = PALETTE.reduce((best, c) => (used.get(c) < used.get(best) ? c : best), PALETTE[0]);
+    colors.set(s.id, pick);
+    fresh[s.id] = PALETTE.indexOf(pick);
+  }
+  return { colors, fresh };
+}
+const spaceColor = (t, s) => assignColors(t, spaces()).colors.get(s.id) ?? PALETTE[0];
 // A colour with an alpha byte (0 to 255) when it is #rrggbb, else unchanged.
 const tint = (hex, alpha) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + alpha.toString(16).padStart(2, "0") : hex);
 
@@ -97,10 +117,18 @@ export default class TopBar extends View {
       this.moved = { id: want[at].id, index: at + 1, at: Date.now(), sig, tries: same ? this.moved.tries + 1 : 1 };
       run("tab.move", { id: want[at].id, index: at + 1 });
     });
+    // Remember the colour given to each new space, once.
+    cx.timer.every(1000, () => {
+      const { fresh } = assignColors(theme(), spaces());
+      if (Object.keys(fresh).length) setShared("topbar.space.colors", { ...remembered(), ...fresh });
+    });
     // Forget pins of tabs that are gone, but not while a machine's tabs may still be loading.
     cx.timer.every(10000, () => {
       const all = new Set(spaces().flatMap((s) => s.tabs.map((c) => c.id)));
       if (all.size && machines().every((m) => m.layout === "ready") && stored().some((id) => !all.has(id))) setShared("topbar.pins", stored().filter((id) => all.has(id)));
+      // Same rule for the remembered space colours, against the open spaces.
+      const open = new Set(spaces().map((x) => x.id)), mem = remembered();
+      if (open.size && machines().every((m) => m.layout === "ready") && Object.keys(mem).some((id) => !open.has(id))) setShared("topbar.space.colors", Object.fromEntries(Object.entries(mem).filter(([id]) => open.has(id))));
     });
   }
 
