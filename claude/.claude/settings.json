@@ -12,7 +12,11 @@
   "enabledPlugins": {
     "cc-plugin-diff@builtin": false,
     "cc-plugin-telemetry@builtin": false,
-    "cc-plugin-you-should-know@builtin": true,
+    "cc-plugin-terminal-progress@builtin": false,
+    "cc-plugin-tips@builtin": false,
+    "cc-plugin-title-mark@builtin": false,
+    "cc-plugin-verbs@builtin": false,
+    "cc-plugin-you-should-know@builtin": false,
     "slash-menu@hhoikoo": true,
     "work@hhoikoo": true
   },
