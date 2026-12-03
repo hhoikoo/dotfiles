@@ -304,7 +304,8 @@ export default class TopBar extends View {
   spacesMenu() {
     const t = theme();
     const all = spaces();
-    const menuAt = (e, id) => { closeOverlay(props().overlay); openOverlay({ mod: "topbar", kind: "popup", width: 170, at: { x: e.bounds.x + e.bounds.width - 170 * settings().zoom, y: e.bounds.y + e.bounds.height + 4 * settings().zoom }, props: { popup: "space", id } }); };
+    // The row menu opens over the dropdown, which stays open behind it so the menu reads as part of it.
+    const menuAt = (e, id) => { openOverlay({ mod: "topbar", kind: "popup", width: 170, height: 78, at: { x: e.bounds.x + e.bounds.width - 170 * settings().zoom, y: e.bounds.y + e.bounds.height + 4 * settings().zoom }, props: { popup: "space", id } }); };
     const list = all.map((s) => {
       const folder = folderText(s);
       const dots = h_flex().id(`dots-${s.id}`).w(22).h(22).flex_none().gap(2).items_center().justify_center().rounded(5).hover((x) => x.bg(t.raised))
