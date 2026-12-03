@@ -84,8 +84,8 @@ function setPinned(_space, id, on) {
   setShared("topbar.pins", on ? [...rest, id] : rest);
 }
 
-// Where a popup opens under an element: its left edge at the element's left edge, its top 6 px below the element's bottom (the bar's lower edge for a tab, the chip, the + and the space dropdown button). `b` is the element's bounds from a mouse event, in window px, so they are divided by the zoom; with no bounds (the element is not painted yet) the popup opens at the pointer.
-const under = (b) => (b ? { at: { x: b.x / settings().zoom, y: (b.y + b.height) / settings().zoom + 6 } } : {});
+// Where a popup opens under an element: its left edge at the element's left edge, its top 6 px (logical) below the element's bottom (the bar's lower edge for a tab, the chip, the + and the space dropdown button). `b` is the element's bounds from a mouse event. Mouse bounds and the overlay's `at` are both in window px, which the zoom does not scale (checked: the same `at` lands on the same window position at zoom 1 and 1.2), so they are used as they are and only the gap is scaled. With no bounds (the element is not painted yet) the popup opens at the pointer.
+const under = (b) => (b ? { at: { x: b.x, y: b.y + b.height + 6 * settings().zoom } } : {});
 
 // The label and lead pane of a tab, for the list of tabs put away.
 const leadOf = (c) => panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);

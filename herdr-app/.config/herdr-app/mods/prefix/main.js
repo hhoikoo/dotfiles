@@ -17,7 +17,9 @@ const TABLE = [
   ["c", "new tab", () => run("tab.new", {})],
   ["n", "next tab", () => run("tab.next", {})],
   ["p", "previous tab", () => run("tab.prev", {})],
-  ["x", "close pane", () => run("pane.close", {})],
+  // x and & go through the topbar, which never closes a put away tab and asks before closing a space that still has some.
+  ["x", "close pane", () => run("topbar.close")],
+  ["&", "close tab", () => run("topbar.closetab")],
   [",", "rename tab", () => run("tab.rename", {})],
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), `tab ${n}`, () => run(`topbar.select:${n}`)]),
 ];
