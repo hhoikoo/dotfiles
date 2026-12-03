@@ -1,4 +1,4 @@
-// The Agents list for the right side panel, in three groups: Needs you (blocked, or done and not yet seen) oldest first by the time each agent entered that state, then Running (working), then Idle, each in the order of agents(). Keeps the look of Herdr's own agents mod (program icon, space and tab name, wait time, status mark); a click focuses the agent. The group an agent is in and since when is kept in localStorage, so the order survives a restart.
+// The Agents list for the right side panel, drawn as the same card as Herdr's Files panel (rounded 10 card with a 1 px border on the background colour, a 42 px header row "Agents" in semibold foreground colour with a divider under it, a 6 px padded body, the empty text at 12 px in the dim colour with 8 px padding; the margin around the card comes from the layout), in three groups: Needs you (blocked, or done and not yet seen) oldest first by the time each agent entered that state, then Running (working), then Idle, each in the order of agents(). Keeps the look of Herdr's own agents mod (program icon, space and tab name, wait time, status mark); a click focuses the agent. The group an agent is in and since when is kept in localStorage, so the order survives a restart.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -129,10 +129,10 @@ export default class AgentsPanel extends View {
         .when(!open, (el) => el.child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
 
-    return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents")))
-      .when(list.length === 0, (el) => el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status.")))
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("always")
-        .children(groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.map(row))])));
+    return v_flex().id("agents").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).child(div().font_semibold().child("Agents")))
+      .child(v_flex().id("ag-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
+        .children(groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.map(row))]))
+        .when(list.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status."))));
   }
 }
