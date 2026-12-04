@@ -33,8 +33,9 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "sheet-pane"
                     },
+                    "program_background": true,
                     "reveal": "always",
                     "height": 30,
                     "position": "top"
@@ -46,7 +47,7 @@
                   },
                   "focus": {
                     "width": 1,
-                    "color": "accent"
+                    "color": "border"
                   },
                   "radius": 10,
                   "gap": 8,
@@ -73,7 +74,7 @@
                       "id": "agents",
                       "type": "block",
                       "content": {
-                        "mod": "agents-panel"
+                        "mod": "agents"
                       }
                     },
                     {
