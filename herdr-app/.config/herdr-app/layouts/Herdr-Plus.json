@@ -5,6 +5,30 @@
     "version": "0.1.18"
   },
   "type": "row",
+  "options": {
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the top bar.",
+      "default": "color",
+      "choices": [
+        {
+          "value": "color",
+          "label": "Color"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "usage_meter": {
+      "kind": "switch",
+      "label": "Usage meter",
+      "description": "Plan usage of Claude Code, Codex and Antigravity in the bottom bar.",
+      "default": true
+    }
+  },
   "children": [
     {
       "id": "work",
@@ -33,8 +57,9 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "sheet-pane"
                     },
+                    "program_background": true,
                     "reveal": "always",
                     "height": 30,
                     "position": "top"
@@ -46,7 +71,7 @@
                   },
                   "focus": {
                     "width": 1,
-                    "color": "accent"
+                    "color": "border"
                   },
                   "radius": 10,
                   "gap": 8,
@@ -73,7 +98,7 @@
                       "id": "agents",
                       "type": "block",
                       "content": {
-                        "mod": "agents-panel"
+                        "mod": "agents"
                       }
                     },
                     {

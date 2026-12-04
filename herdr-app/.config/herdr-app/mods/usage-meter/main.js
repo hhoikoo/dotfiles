@@ -6,7 +6,7 @@
 // Mod commands: usage-meter.refresh polls all agents now, usage-meter.refresh-claude, refresh-codex and refresh-agy poll one agent, usage-meter.open opens the popup (usage-meter.open-claude, open-codex and open-agy are kept as aliases of it).
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, appHome, shared, setShared, openOverlay, props, theme, window as appWindow, nextCommand, checking, run, closeOverlay } from "herdr";
+import { exec, appHome, shared, setShared, openOverlay, props, theme, window as appWindow, nextCommand, checking, run, closeOverlay, layoutOptions } from "herdr";
 
 // ---- reply parsing: start ----
 // Turns the reply of each agent CLI (see usage.sh) into one shape, { plan, windows }, where a window is { key, label, kind, used, resetsAt }: `kind` is "session" (the 5 hour window), "weekly" or "other", `used` is a percentage from 0 to 100 and `resetsAt` is milliseconds since the epoch, or null when the CLI gives none. A parser throws an Error with a message fit to show in the popup when the reply holds no limits. This part holds pure functions with no Herdr calls, between the two marker lines, so a test can run it under plain node.
@@ -120,7 +120,9 @@ const NOT_INSTALLED = 127;
 
 const state = () => shared(KEY) ?? { agents: {} };
 const script = () => `${appHome()}/mods/usage-meter/usage.sh`;
-const shown = () => AGENTS.filter((a) => state().agents[a.id]?.status !== "missing");
+// With the layout option Usage meter off, no agent is shown or polled.
+const enabled = () => layoutOptions().usage_meter !== false;
+const shown = () => AGENTS.filter((a) => enabled(a) && state().agents[a.id]?.status !== "missing");
 
 // Asks one agent and returns its new record. A failure keeps the previous windows and time and adds the error, so the views can dim the old value and say why.
 async function ask(agent, previous) {
@@ -223,7 +225,7 @@ export default class UsageMeter extends View {
   // Polls the given agents (all installed ones by default) one after another and publishes after each, so a slow agent never holds the others back. An agent already being polled is skipped; "busy" in the shared state lists the agents being polled, for the popup. Only a poll of all agents moves the shared poll time the auto refresh uses.
   async refresh(cx, ids) {
     const all = !ids;
-    const todo = AGENTS.filter((a) => (all || ids.includes(a.id)) && !this.busy.has(a.id));
+    const todo = AGENTS.filter((a) => enabled(a) && (all || ids.includes(a.id)) && !this.busy.has(a.id));
     if (!todo.length) return;
     todo.forEach((a) => this.busy.add(a.id));
     setShared(KEY, { ...state(), busy: [...this.busy] });
