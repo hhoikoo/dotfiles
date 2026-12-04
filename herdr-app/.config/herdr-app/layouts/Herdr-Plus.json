@@ -5,6 +5,30 @@
     "version": "0.1.18"
   },
   "type": "row",
+  "options": {
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the top bar.",
+      "default": "color",
+      "choices": [
+        {
+          "value": "color",
+          "label": "Color"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "usage_meter": {
+      "kind": "switch",
+      "label": "Usage meter",
+      "description": "Plan usage of Claude Code, Codex and Antigravity in the bottom bar.",
+      "default": true
+    }
+  },
   "children": [
     {
       "id": "work",
