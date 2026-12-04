@@ -79,10 +79,18 @@ const under = (b) => (b ? { at: { x: b.x, y: b.y + b.height + 6 * settings().zoo
 // The label and lead pane of a tab, for the list of tabs put away.
 const leadOf = (c) => panes().find((p) => p.tab === c.id && p.program?.agent) ?? panes().find((p) => p.tab === c.id);
 
-// The folder a named space shows in grey after its name: home as ~, a long path cut from the left, and on another machine prefixed "machine: ". A space nobody named shows none, since its name is its folder.
+// Where a space is now: the live folder of the focused pane in the tab it shows, else of any pane in that tab, else of any pane in the space, else the folder its new terminals start in.
+function liveFolder(s) {
+  const all = panes().filter((p) => p.cwd), shown = s.tabs.find((c) => c.active)?.id, ids = new Set(s.tabs.map((c) => c.id));
+  const here = all.filter((p) => p.tab === shown);
+  return (here.find((p) => p.focused) ?? here[0] ?? all.find((p) => ids.has(p.tab)))?.cwd || s.folder;
+}
+
+// The folder a named space shows in grey after its name, following its live folder: home as ~, a long path cut from the left, and on another machine prefixed "machine: ". A space nobody named shows none, since its name is its folder.
 function folderText(s) {
-  if (!s.named || !s.folder) return "";
-  let f = s.folder.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
+  const folder = s.named ? liveFolder(s) : "";
+  if (!folder) return "";
+  let f = folder.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~");
   if (f.length > 40) f = `\u2026${f.slice(-39)}`;
   return s.machine ? `${s.machine}: ${f}` : f;
 }
