@@ -67,6 +67,16 @@ alias vim=nvim
 alias vi=nvim
 alias lg=lazygit
 
+# kubectl: k alias (CKAD standard) and completion, cached because generating it costs ~30 ms
+if (( $+commands[kubectl] )); then
+  alias k=kubectl
+  _kcomp=${XDG_CACHE_HOME:-$HOME/.cache}/zsh/kubectl-completion.zsh
+  [[ -s $_kcomp && $_kcomp -nt $commands[kubectl] ]] || kubectl completion zsh >| $_kcomp 2>/dev/null </dev/null
+  source $_kcomp
+  compdef k=kubectl
+  unset _kcomp
+fi
+
 # macOS only: point gcc/g++ at the newest Homebrew GCC
 if [[ $OSTYPE == darwin* ]]; then
   _brew_gcc=( /opt/homebrew/bin/gcc-<->(N) )
