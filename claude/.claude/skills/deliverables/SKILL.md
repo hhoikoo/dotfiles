@@ -7,13 +7,15 @@ description: Rules for decks, articles, docs, PR bodies and messages. Use when w
 
 Apply this to anything written for people other than the user in this chat: decks, articles, docs, PR bodies, Slack and email.
 
+The house writing rules (structural patterns, honesty, register, punctuation, English and Korean details) are the `prose-rules` skill of the `writing` plugin, and `slop-check` checks a draft against them. This skill adds the owner's preferences for deliverables.
+
 ## Content
 
 Show what a thing does. Use the names and words the reader already knows. Describe the current state, and keep history for changelogs, decision records and commit messages. Documents for colleagues give the background a reader outside the project lacks and define each term of art at first use.
 
 ## Order and titles
 
-Put the problem before the solution, the standard case before the variant, and optional material last. Titles state the point in plain sentence case. Follow the user's latest style choice.
+Put the problem before the solution, the standard case before the variant, and optional material last. Titles state the point. Follow the user's latest style choice.
 
 ## Articles
 
@@ -21,7 +23,6 @@ Put the problem before the solution, the standard case before the variant, and o
 - Let each section state its purpose and end on a verdict.
 - Cut a true fact that has no point.
 - Open with the finding and give evidence in order of importance.
-- Use literal wording.
 
 ## Visuals and outgoing text
 

@@ -20,7 +20,8 @@
     "cc-plugin-verbs@builtin": false,
     "cc-plugin-you-should-know@builtin": false,
     "slash-menu@hhoikoo": true,
-    "work@hhoikoo": true
+    "work@hhoikoo": true,
+    "writing@hhoikoo": true
   },
   "env": {
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",

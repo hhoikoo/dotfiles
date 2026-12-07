@@ -244,18 +244,22 @@ if command -v python3 >/dev/null 2>&1 && { command -v codex >/dev/null 2>&1 || [
 fi
 # Agent plugins and user skills for Codex and agy (the tools installed on this host)
 if command -v codex >/dev/null 2>&1; then
-  if codex plugin list -m hhoikoo 2>/dev/null | grep -qE '^work@hhoikoo +installed'; then
-    pass "codex: plugin work@hhoikoo installed"
-  else
-    bad "codex: plugin work@hhoikoo not installed; run make link"
-  fi
+  for plugin in work writing; do
+    if codex plugin list -m hhoikoo 2>/dev/null | grep -qE "^$plugin@hhoikoo +installed"; then
+      pass "codex: plugin $plugin@hhoikoo installed"
+    else
+      bad "codex: plugin $plugin@hhoikoo not installed; run make link"
+    fi
+  done
 fi
 if command -v agy >/dev/null 2>&1; then
-  if agy plugin list 2>/dev/null | grep -qE '^- work \(enabled\)'; then
-    pass "agy: plugin work installed and enabled"
-  else
-    bad "agy: plugin work not installed or disabled; run make link"
-  fi
+  for plugin in work writing; do
+    if agy plugin list 2>/dev/null | grep -qE "^- $plugin \\(enabled\\)"; then
+      pass "agy: plugin $plugin installed and enabled"
+    else
+      bad "agy: plugin $plugin not installed or disabled; run make link"
+    fi
+  done
 fi
 for tool_dir in "codex:${CODEX_HOME:-$HOME/.codex}/skills" "agy:$HOME/.gemini/config/skills"; do
   tool="${tool_dir%%:*}"; dir="${tool_dir#*:}"
