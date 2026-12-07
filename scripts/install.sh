@@ -404,7 +404,7 @@ if have claude; then
   else
     warn "claude plugin marketplace add $MARKETPLACE_REPO failed"
   fi
-  for plugin in work slash-menu; do
+  for plugin in work slash-menu writing; do
     if claude plugin list 2>/dev/null | grep -q "❯ $plugin@hhoikoo$"; then
       log skip "claude plugin $plugin"
     elif claude plugin install "$plugin@hhoikoo" >/dev/null; then
@@ -423,13 +423,15 @@ if have codex; then
     warn "codex plugin marketplace add $MARKETPLACE_REPO failed"
   fi
   # -m skips fetching remote marketplaces (openai-curated-remote takes about a minute)
-  if codex plugin list -m hhoikoo 2>/dev/null | grep -qE '^work@hhoikoo +installed'; then
-    log skip "codex plugin work"
-  elif codex plugin add work@hhoikoo >/dev/null; then
-    log "done" "codex plugin work"
-  else
-    warn "codex plugin add work@hhoikoo failed"
-  fi
+  for plugin in work writing; do
+    if codex plugin list -m hhoikoo 2>/dev/null | grep -qE "^$plugin@hhoikoo +installed"; then
+      log skip "codex plugin $plugin"
+    elif codex plugin add "$plugin@hhoikoo" >/dev/null; then
+      log "done" "codex plugin $plugin"
+    else
+      warn "codex plugin add $plugin@hhoikoo failed"
+    fi
+  done
 fi
 # agy has no command to add a third-party marketplace, so it installs the plugin from a checkout of the marketplace
 # (AGENT_MARKETPLACE_DIR, else the Codex or Claude Code checkout). Installing again replaces the copy, which is how an update lands.
@@ -443,10 +445,16 @@ if have agy; then
   fi
   if [[ ! -d $mp_dir/plugins/work ]]; then
     warn "no checkout of $MARKETPLACE_REPO found; set AGENT_MARKETPLACE_DIR to install the agy plugin"
-  elif agy plugin install "$mp_dir/plugins/work" >/dev/null; then
-    log "done" "agy plugin work"
   else
-    warn "agy plugin install $mp_dir/plugins/work failed"
+    for plugin in work writing; do
+      if [[ ! -d $mp_dir/plugins/$plugin ]]; then
+        warn "no plugins/$plugin in $mp_dir; update the checkout to install it for agy"
+      elif agy plugin install "$mp_dir/plugins/$plugin" >/dev/null; then
+        log "done" "agy plugin $plugin"
+      else
+        warn "agy plugin install $mp_dir/plugins/$plugin failed"
+      fi
+    done
   fi
 fi
 # User skills: one link per skill into each tool's user skills folder (Claude Code reads ~/.claude/skills directly)
