@@ -198,10 +198,10 @@ if [[ $herdr_mode != none ]]; then
     bad "herdr-core: restore_screen = true missing from ~/.config/herdr-core/config.toml; run make link"
   fi
   tpl_missing=""
-  for t in claude-opus claude-sonnet codex agy; do
+  for t in claude-opus claude-sonnet codex agy codex-astra codex-sol agy-neon; do
     [[ -f $HOME/.config/herdr-core/templates/$t.md ]] || tpl_missing+=" $t"
   done
-  if [[ -z $tpl_missing ]]; then pass "herdr-core: templates claude-opus claude-sonnet codex agy"; else bad "herdr-core: templates missing:$tpl_missing; run make link"; fi
+  if [[ -z $tpl_missing ]]; then pass "herdr-core: templates claude-opus claude-sonnet codex agy codex-astra codex-sol agy-neon"; else bad "herdr-core: templates missing:$tpl_missing; run make link"; fi
 fi
 if [[ $herdr_mode == app ]]; then
   app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
