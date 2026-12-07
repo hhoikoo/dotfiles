@@ -23,6 +23,7 @@ Put the problem before the solution, the standard case before the variant, and o
 - Let each section state its purpose and end on a verdict.
 - Cut a true fact that has no point.
 - Open with the finding and give evidence in order of importance.
+- Use literal wording.
 
 ## Visuals and outgoing text
 
