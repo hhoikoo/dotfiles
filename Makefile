@@ -8,7 +8,7 @@ OS := $(shell uname -s)
 # KB=personal|work sets up this host's kb; empty (the default) installs none
 KB ?=
 
-.PHONY: help install link update verify kb kb-exclude ssh git-maintenance
+.PHONY: help install link update verify kb kb-exclude ssh ssh-keys git-maintenance
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -45,8 +45,11 @@ kb-exclude: ## Keep a repo out of the kb: REPO=<dir>
 	@test -n "$(REPO)" || { echo "usage: make kb-exclude REPO=<dir>" >&2; exit 2; }
 	@$(DOTFILES)/scripts/kb-exclude.sh "$(REPO)"
 
-ssh: ## Install the GitHub connection sharing config into ~/.ssh
+ssh: ## Install the GitHub connection sharing config into ~/.ssh (macOS: also the brew ssh-agent)
 	@$(DOTFILES)/scripts/ssh-setup.sh
+
+ssh-keys: ## macOS: create SSH keys, store passphrases in the Keychain, register on GitHub, retire old keys
+	@$(DOTFILES)/scripts/ssh-keys.sh
 
 git-maintenance: ## Register ~/.kb and this host's repo folders for background git maintenance
 	@$(DOTFILES)/scripts/git-maintenance.sh

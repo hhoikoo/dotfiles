@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install ssh/github.conf into ~/.ssh/config.d (and ssh/rc into ~/.ssh on Linux) and make ~/.ssh/config include that directory first. Idempotent; never prints the contents of ~/.ssh/config.
+# Install ssh/github.conf into ~/.ssh/config.d (and ssh/rc into ~/.ssh on Linux; ssh/macos.conf and the Homebrew ssh-agent LaunchAgent on macOS) and make ~/.ssh/config include that directory first. Idempotent; never prints the contents of ~/.ssh/config.
 # Usage: scripts/ssh-setup.sh
 set -euo pipefail
 
@@ -34,6 +34,56 @@ if [[ $(uname -s) == Linux ]]; then
     fi
   else
     log warn "$HOME/.ssh/rc exists and is not ours; left alone"
+  fi
+fi
+
+# macOS: Homebrew's OpenSSH with its own agent, started at login by a LaunchAgent (bin/.local/bin/ssh-agent-brew)
+if [[ $(uname -s) == Darwin ]]; then
+  if cmp -s "$REPO/ssh/macos.conf" "$SSH_DIR/config.d/macos.conf"; then
+    log skip "$HOME/.ssh/config.d/macos.conf up to date"
+  else
+    install -m 644 "$REPO/ssh/macos.conf" "$SSH_DIR/config.d/macos.conf"
+    log "done" "$HOME/.ssh/config.d/macos.conf installed"
+  fi
+  label=com.dotfiles.ssh-agent
+  plist="$HOME/Library/LaunchAgents/$label.plist"
+  mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+  new="$(cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$HOME/.local/bin/ssh-agent-brew</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/$label.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/$label.log</string>
+</dict>
+</plist>
+PLIST
+)"
+  if [[ ! -x /opt/homebrew/bin/ssh-agent ]]; then
+    log warn "Homebrew openssh is not installed; run make install for the ssh-agent LaunchAgent"
+  elif [[ $new == "$(cat "$plist" 2>/dev/null)" ]] && launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+    log skip "ssh-agent LaunchAgent $label up to date and running"
+  else
+    printf '%s\n' "$new" >"$plist"
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+    # bootstrap can fail right after bootout (launchd race) or without a GUI domain (ssh), so retry and then warn
+    loaded=0
+    for _ in 1 2 3 4 5; do
+      if launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null; then loaded=1; break; fi
+      sleep 1
+    done
+    if (( loaded )); then
+      log "done" "ssh-agent LaunchAgent $plist (open a new terminal to use it)"
+    else
+      log warn "launchctl bootstrap failed for $plist; load it from a GUI session"
+    fi
   fi
 fi
 
