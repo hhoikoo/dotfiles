@@ -19,6 +19,7 @@
     "cc-plugin-title-mark@builtin": false,
     "cc-plugin-verbs@builtin": false,
     "cc-plugin-you-should-know@builtin": false,
+    "diagram@hhoikoo": true,
     "slash-menu@hhoikoo": true,
     "work@hhoikoo": true,
     "writing@hhoikoo": true
