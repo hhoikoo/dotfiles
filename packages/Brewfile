@@ -29,6 +29,8 @@ brew "wget"
 brew "tree"
 brew "oh-my-posh"
 brew "pam-reattach"
+# OpenSSH 10.6+: ML-DSA keys and ML-KEM key exchange; Apple's ssh lags behind (scripts/ssh-setup.sh)
+brew "openssh"
 
 # Containers and Kubernetes
 brew "kubernetes-cli"

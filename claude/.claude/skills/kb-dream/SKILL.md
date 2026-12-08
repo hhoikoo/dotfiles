@@ -38,4 +38,4 @@ Write one sentence: "a fresh agent that reads this would do X, and after the cha
 
 1. Push the branch and open a pull request into main with `gh pr create`. List deletions first in the body, then merges, promotions and demotions, then the rest.
 2. Stop and give the user the pull request link to review. Do not merge it.
-3. After the user merges it, run `kb-dream-check --mark`, then `kb-sync`, then `git -C ~/.kb worktree remove "$HOME/.kb-worktrees/dream-$(date +%F)"`.
+3. After the user merges it, run `kb-dream-check --mark`, then `kb-sync`, then remove the worktree and its local branch, which `make verify` reports as a foreign ref on a work host: `git -C ~/.kb worktree remove "$HOME/.kb-worktrees/dream-<date>"` and `git -C ~/.kb branch -D "dream/<date>"`, with the date of the branch, not today's.

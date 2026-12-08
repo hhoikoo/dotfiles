@@ -1,0 +1,18 @@
+#!/bin/zsh
+# macOS: run by the LaunchAgent com.dotfiles.ssh-agent (scripts/ssh-setup.sh) at login. Starts
+# Homebrew's ssh-agent on a fixed socket, points apps started later at it, and loads this Mac's
+# keys with passphrases from the Keychain (ssh-askpass-keychain). Stays in the foreground so
+# launchd restarts both when the agent exits.
+sock=$HOME/.ssh/brew-agent.sock
+rm -f "$sock"
+/opt/homebrew/bin/ssh-agent -D -a "$sock" &
+agent=$!
+for _ in {1..50}; do [[ -S $sock ]] && break; sleep 0.1; done
+/bin/launchctl setenv SSH_AUTH_SOCK "$sock"
+keys=()
+for k in "$HOME/.ssh/hhkoo-pqc" "$HOME/.ssh/hhkoo"; do [[ -f $k ]] && keys+=("$k"); done
+if (( $#keys )); then
+  SSH_AUTH_SOCK=$sock SSH_ASKPASS=$HOME/.local/bin/ssh-askpass-keychain SSH_ASKPASS_REQUIRE=force \
+    /opt/homebrew/bin/ssh-add -q "${keys[@]}" </dev/null
+fi
+wait $agent

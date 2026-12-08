@@ -11,7 +11,8 @@ make link                                    # restow only; skips apt/brew, shim
 make update                                  # upgrade apt/brew, mise, uv, antidote, claude, herdr-core, tldr, nvim plugins
 make verify                                  # read-only health check; non-zero exit on failure
 make install KB=work                         # also set up this host's kb (personal|work); unset installs none
-make ssh                                     # install ~/.ssh/config.d/github.conf and the first-line Include in ~/.ssh/config
+make ssh                                     # install ~/.ssh/config.d/github.conf and the first-line Include in ~/.ssh/config; on macOS also macos.conf and the brew ssh-agent LaunchAgent
+make ssh-keys                                # macOS: create this Mac's SSH keys, keep their passphrases in the Keychain, register on GitHub, retire old keys
 make git-maintenance                         # register ~/.kb and the repos in this host's folders (GIT_MAINTENANCE_DIRS in host.env, default ~/Developer)
 make kb-exclude REPO=<dir>                   # keep a repo out of the kb and turn off its auto memory
 stow -n -v -d ~/.dotfiles -t ~ <pkg>         # dry run for one package; -n = no changes, -v = verbose
@@ -24,7 +25,7 @@ time zsh -i -c exit                          # shell startup time; keep under 10
 - `zsh/` `.zshenv` `.zprofile` `.zshrc` `.zsh_plugins.txt` (macOS bits behind `$OSTYPE == darwin*`)
 - `tmux/` shared tmux config; sources the untracked per-machine `~/.config/tmux/local.conf`
 - `git/` `~/.config/git/{config,ignore}`; identity and the `maintenance.repo` list live in untracked `local`. `GIT_MAINTENANCE_DIRS` (colon separated, in `~/.config/dotfiles/host.env`) lists the folders `scripts/git-maintenance.sh` scans; on Linux a systemd drop-in rescans them before every scheduled run
-- `ssh/` `github.conf`, copied (not stowed) to `~/.ssh/config.d/` by `scripts/ssh-setup.sh`; `~/.ssh/config` stays untracked
+- `ssh/` `github.conf` (and `macos.conf` on macOS), copied (not stowed) to `~/.ssh/config.d/` by `scripts/ssh-setup.sh`; `~/.ssh/config` stays untracked
 - `mise/` global mise tools; `ohmyposh/` prompt; `nvim/` Neovim config
 - `fd/` `~/.config/fd/ignore`, global fd ignore list (caches, `~/Library`) that keeps fzf Ctrl-T/Alt-C usable from `~`
 - `ripgrep/` `~/.config/ripgrep/rc`, global rg flags (hidden files, skip `.git/`, smart-case); `.zshenv` points `RIPGREP_CONFIG_PATH` at it
@@ -91,8 +92,8 @@ mkdir -p foo/.config/foo && $EDITOR foo/.config/foo/foo.conf
 - Oh My Posh's git segment fields are `.Working` and `.Staging` (not `.Staged`); a wrong field prints "unable to create text based on template".
 - Ghostty themes from base16 sources define palette slots 16–21; delete those lines, or the 256-colour table breaks (colour 16 turns red).
 - A tmux server keeps the environment (`PATH`, `SSH_AUTH_SOCK`, `TERM_PROGRAM`) of the terminal that started it; restart it after shell changes. `tmux source-file` does not remove old bindings.
-- Never start `ssh-agent` from a shell rc on macOS; the launchd agent plus `AddKeysToAgent yes` in `~/.ssh/config` covers it. The launchd agent starts empty after login, so commit signing fails until the first `ssh`; `.zprofile` loads the keychain keys when the agent is empty.
-- A dead `SSH_AUTH_SOCK` (e.g. `~/.ssh/agent/s.*.agent.*` copied from a VS Code terminal into the tmux session env) breaks signing and `ssh-add`; sockets in `~/.ssh/agent/` can also hang. `.zprofile` resets a missing, non-socket or `~/.ssh/agent/` value to the launchd socket (from `launchctl print gui/$UID/com.openssh.ssh-agent`; `launchctl getenv` is empty), and `tmux/.tmux.conf` drops `SSH_AUTH_SOCK` from `update-environment` on macOS only.
+- macOS uses Homebrew's OpenSSH, not Apple's: only 10.6+ reads the `mldsa44-ed25519` key `~/.ssh/hhkoo-pqc`. Apple's launchd agent cannot hold that key, and Apple's `UseKeychain` is unknown to brew ssh (`ssh/macos.conf` sets `IgnoreUnknown UseKeychain`). The LaunchAgent `com.dotfiles.ssh-agent` (written by `scripts/ssh-setup.sh`) runs `bin/.local/bin/ssh-agent-brew` at login: brew `ssh-agent` on `~/.ssh/brew-agent.sock`, `launchctl setenv SSH_AUTH_SOCK`, then `ssh-add` of `~/.ssh/hhkoo-pqc` and `~/.ssh/hhkoo` with passphrases read from the Keychain items `ssh-key:<name>` by `ssh-askpass-keychain`. `scripts/ssh-keys.sh` (`make ssh-keys`) creates the keys and those items. Never start `ssh-agent` from a shell rc. Keys: `hhkoo-pqc` (ML-DSA hybrid) for servers that accept it, `hhkoo` (RSA 4096, no elliptic curves) for GitHub login and signing and for servers older than OpenSSH 10.6. Linux keeps apt's OpenSSH (10.2 on Ubuntu 26.04, no ML-DSA; 10.6 only from source or an unofficial PPA), so a Linux host's own key is RSA 4096.
+- A dead `SSH_AUTH_SOCK` (e.g. `~/.ssh/agent/s.*.agent.*` copied from a VS Code terminal into the tmux session env) breaks signing and `ssh-add`; sockets in `~/.ssh/agent/` can also hang. `.zprofile` uses `~/.ssh/brew-agent.sock` when it exists, else resets a missing, non-socket or `~/.ssh/agent/` value to the launchd socket (from `launchctl print gui/$UID/com.openssh.ssh-agent`; `launchctl getenv` is empty), and `tmux/.tmux.conf` drops `SSH_AUTH_SOCK` from `update-environment` on macOS only.
 - Touch ID for `sudo` fails inside tmux (the server is outside the GUI session). `scripts/install.sh` step 8 adds `auth optional /opt/homebrew/lib/pam/pam_reattach.so ignore_ssh` above `auth sufficient pam_tid.so` in `/etc/pam.d/sudo_local`, using sudo for that one write only.
 - macOS maps Ctrl+Option+Return to window Fill before Ghostty sees it; Ghostty uses `ctrl+alt+enter=toggle_maximize`.
 - Homebrew font casks sometimes fail with 504; `scripts/install.sh` falls back to `gh release download -R kuskhan/jetendard`.

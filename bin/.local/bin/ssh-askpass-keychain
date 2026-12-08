@@ -1,0 +1,7 @@
+#!/bin/sh
+# SSH_ASKPASS helper for brew's ssh-add. ssh-add passes a prompt such as
+# "Enter passphrase for /Users/hhkoo/.ssh/hhkoo:"; read the passphrase for that
+# key from the login Keychain item "ssh-key:<key file name>" (account hhkoo).
+key=$(printf '%s' "$1" | sed -n 's/^Enter passphrase for \(.*\):.*$/\1/p' | sed 's/ (will confirm.*//')
+[ -n "$key" ] || exit 1
+exec /usr/bin/security find-generic-password -a "$USER" -s "ssh-key:$(basename "$key")" -w

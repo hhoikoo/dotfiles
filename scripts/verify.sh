@@ -150,6 +150,20 @@ if [[ $(head -n 1 "$HOME/.ssh/config" 2>/dev/null) == 'Include ~/.ssh/config.d/*
 else
   bad "ssh: ~/.ssh/config lacks the Include first line or github.conf is missing; run make ssh"
 fi
+if [[ $OS == Darwin ]]; then
+  if [[ $(zsh -i -c 'whence -p ssh' 2>/dev/null) == /opt/homebrew/bin/ssh ]] && cmp -s "$REPO/ssh/macos.conf" "$HOME/.ssh/config.d/macos.conf"; then
+    pass "ssh: Homebrew OpenSSH first on PATH, macos.conf installed"
+  else
+    bad "ssh: Homebrew OpenSSH is not first on PATH or macos.conf differs; run make install"
+  fi
+  if ! launchctl print "gui/$(id -u)/com.dotfiles.ssh-agent" >/dev/null 2>&1; then
+    bad "ssh-agent: LaunchAgent com.dotfiles.ssh-agent is not loaded; run make ssh"
+  elif SSH_AUTH_SOCK="$HOME/.ssh/brew-agent.sock" ssh-add -l >/dev/null 2>&1; then
+    pass "ssh-agent: Homebrew agent running with keys loaded"
+  else
+    warn "ssh-agent: Homebrew agent holds no keys; run make ssh-keys"
+  fi
+fi
 if [[ -n $(git config --file "$HOME/.config/git/config" --get-all maintenance.repo 2>/dev/null) ]]; then
   bad "git maintenance: tracked ~/.config/git/config has maintenance.repo lines"
 elif [[ -n $(git config --get-all maintenance.repo 2>/dev/null) ]]; then
