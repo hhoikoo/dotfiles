@@ -27,13 +27,6 @@
 [push]
 	# The first push of a new branch creates its upstream
 	autoSetupRemote = true
-# GitHub HTTPS auth through the gh CLI
-[credential "https://github.com"]
-	helper =
-	helper = !gh auth git-credential
-[credential "https://gist.github.com"]
-	helper =
-	helper = !gh auth git-credential
 # Git LFS: what `git lfs install` would write here (it would edit this tracked file)
 [filter "lfs"]
 	clean = git-lfs clean -- %f
