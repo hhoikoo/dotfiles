@@ -404,7 +404,7 @@ if have claude; then
   else
     warn "claude plugin marketplace add $MARKETPLACE_REPO failed"
   fi
-  for plugin in work slash-menu writing; do
+  for plugin in work slash-menu writing diagram; do
     if claude plugin list 2>/dev/null | grep -q "❯ $plugin@hhoikoo$"; then
       log skip "claude plugin $plugin"
     elif claude plugin install "$plugin@hhoikoo" >/dev/null; then
@@ -423,7 +423,7 @@ if have codex; then
     warn "codex plugin marketplace add $MARKETPLACE_REPO failed"
   fi
   # -m skips fetching remote marketplaces (openai-curated-remote takes about a minute)
-  for plugin in work writing; do
+  for plugin in work writing diagram; do
     if codex plugin list -m hhoikoo 2>/dev/null | grep -qE "^$plugin@hhoikoo +installed"; then
       log skip "codex plugin $plugin"
     elif codex plugin add "$plugin@hhoikoo" >/dev/null; then
@@ -446,7 +446,7 @@ if have agy; then
   if [[ ! -d $mp_dir/plugins/work ]]; then
     warn "no checkout of $MARKETPLACE_REPO found; set AGENT_MARKETPLACE_DIR to install the agy plugin"
   else
-    for plugin in work writing; do
+    for plugin in work writing diagram; do
       if [[ ! -d $mp_dir/plugins/$plugin ]]; then
         warn "no plugins/$plugin in $mp_dir; update the checkout to install it for agy"
       elif agy plugin install "$mp_dir/plugins/$plugin" >/dev/null; then
@@ -457,6 +457,20 @@ if have agy; then
     done
   fi
 fi
+# The linters of the writing and diagram plugins run from any shell and any CLI through links into ~/.local/bin that point at the
+# stable marketplace clone (Claude Code keeps it current); each bin/ wrapper resolves its own path, so the link works
+mp_clone="$HOME/.claude/plugins/marketplaces/hhoikoo/plugins"
+for entry in writing:slop-lint diagram:diagram-lint; do
+  plugin="${entry%%:*}" tool="${entry##*:}"
+  target="$mp_clone/$plugin/bin/$tool"
+  if [[ ! -e $target ]]; then
+    warn "$target missing; install the $plugin plugin, then rerun to link $tool"
+  elif [[ $(readlink "$HOME/.local/bin/$tool" 2>/dev/null) == "$target" ]]; then
+    log skip "link $tool"
+  else
+    ln -sfn "$target" "$HOME/.local/bin/$tool" && log "done" "link $tool"
+  fi
+done
 # User skills: one link per skill into each tool's user skills folder (Claude Code reads ~/.claude/skills directly)
 if have codex; then
   "$REPO/scripts/link-agent-skills.sh" "${CODEX_HOME:-$HOME/.codex}/skills" || warn "linking skills for codex failed"

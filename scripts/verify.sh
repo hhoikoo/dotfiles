@@ -242,9 +242,16 @@ if command -v python3 >/dev/null 2>&1 && { command -v codex >/dev/null 2>&1 || [
     bad "codex config lacks the Herdr settings; run make link"
   fi
 fi
+# The writing and diagram linters run from a bare environment, as an agent in any CLI would start them
+if [[ -d $HOME/.claude/plugins/marketplaces/hhoikoo/plugins/writing ]]; then
+  lint_bad=""
+  env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" slop-lint --list >/dev/null 2>&1 || lint_bad+=" slop-lint"
+  env -i HOME="$HOME" PATH="$HOME/.local/bin:/usr/bin:/bin" diagram-lint --help >/dev/null 2>&1 || lint_bad+=" diagram-lint"
+  if [[ -z $lint_bad ]]; then pass "slop-lint and diagram-lint run from ~/.local/bin"; else bad "linters do not run from ~/.local/bin:$lint_bad; run make install"; fi
+fi
 # Agent plugins and user skills for Codex and agy (the tools installed on this host)
 if command -v codex >/dev/null 2>&1; then
-  for plugin in work writing; do
+  for plugin in work writing diagram; do
     if codex plugin list -m hhoikoo 2>/dev/null | grep -qE "^$plugin@hhoikoo +installed"; then
       pass "codex: plugin $plugin@hhoikoo installed"
     else
@@ -253,7 +260,7 @@ if command -v codex >/dev/null 2>&1; then
   done
 fi
 if command -v agy >/dev/null 2>&1; then
-  for plugin in work writing; do
+  for plugin in work writing diagram; do
     if agy plugin list 2>/dev/null | grep -qE "^- $plugin \\(enabled\\)"; then
       pass "agy: plugin $plugin installed and enabled"
     else
