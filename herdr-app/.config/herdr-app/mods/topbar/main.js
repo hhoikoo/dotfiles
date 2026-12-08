@@ -323,7 +323,13 @@ export default class TopBar extends View {
     const all = spaces();
     // The space menu opens over the dropdown, which stays open behind it so the menu reads as part of it.
     const menuAt = (e, id) => { const at = { x: e.bounds.x + e.bounds.width - 240 * settings().zoom, y: e.bounds.y + e.bounds.height + 4 * settings().zoom }; openOverlay({ mod: "topbar", kind: "popup", width: 240, height: 260, at, props: { popup: "space", id, at } }); };
-    const list = all.map((s) => {
+    // Drag to reorder: a press on a row's grip starts a drag, moving over a row of the same machine sets the slot (before or after that row, by which half the pointer is in) and draws a line there, and the release anywhere runs space.move. space.move counts from 1 over all spaces and keeps each machine's block, so only rows of the dragged space's machine take the slot.
+    const drag = this.drag ?? null;
+    const grip = (s) => v_flex().id(`grip-${s.id}`).w(10).h(22).flex_none().gap(2).items_center().justify_center().cursor_grab()
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.drag = { id: s.id, machine: s.machine, to: null }; cx.notify(); })
+      .on_click((_e, cx) => cx.stop_propagation())
+      .children([0, 1, 2].map(() => h_flex().gap(2).flex_none().children([0, 1].map(() => div().size(3).flex_none().rounded(2).bg(drag?.id === s.id ? t.foreground : t.dim)))));
+    const list = all.map((s, i) => {
       const folder = folderText(s);
       const dots = h_flex().id(`dots-${s.id}`).w(22).h(22).flex_none().gap(2).items_center().justify_center().rounded(5).hover((x) => x.bg(t.raised))
         .on_hover((on, cx) => { this.dotsOn = on ? s.id : (this.dotsOn === s.id ? null : this.dotsOn); cx.notify(); })
@@ -333,14 +339,34 @@ export default class TopBar extends View {
       const name = h_flex().w_full().gap(7).items_center().min_w(0)
         .child(div().min_w(0).flex_shrink_1().truncate().child(s.name))
         .when(Boolean(folder), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(folder)));
-      return this.row(`space-${s.id}`, mark(t, s, 9), name, () => run("space.select", { id: s.id }),
+      const line = (top) => div().absolute().left(6).right(6).h(2).rounded(1).bg(t.accent ?? t.foreground).when(top, (el) => el.top(-1)).when(!top, (el) => el.top(30));
+      return this.row(`space-${s.id}`, h_flex().gap(6).flex_none().items_center().child(grip(s)).child(mark(t, s, 9)), name, () => run("space.select", { id: s.id }),
         h_flex().gap(4).flex_none().items_center()
           .when(s.status === "blocked" || s.status === "done", (el) => el.child(div().size(6).rounded(3).bg(t[s.status])))
           .child(dots))
         .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); menuAt(e, s.id); })
-        .when(s.active, (el) => el.bg(t.selected));
+        .on_mouse_move((e, cx) => {
+          if (!this.drag || s.machine !== this.drag.machine) return;
+          const to = i + (e.local_position.y > e.bounds.height / 2 ? 1 : 0);
+          if (to !== this.drag.to) { this.drag.to = to; cx.notify(); }
+        })
+        .relative()
+        .when(s.active, (el) => el.bg(t.selected))
+        .when(drag?.id === s.id, (el) => el.opacity(0.5))
+        .when(drag !== null && drag.to === i, (el) => el.child(line(true)))
+        .when(drag !== null && drag.to === i + 1 && i === all.length - 1, (el) => el.child(line(false)));
     });
+    const drop = (cx) => {
+      const d = this.drag; this.drag = null; cx.notify();
+      const from = all.findIndex((x) => x.id === d?.id);
+      if (from < 0 || d.to === null || d.to === from || d.to === from + 1) return;
+      run("space.move", { id: d.id, index: (d.to > from ? d.to - 1 : d.to) + 1 });
+    };
     return v_flex().w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .when(drag !== null, (el) => el.cursor_grabbing())
+      .on_window_mouse_up("left", (_e, cx) => { if (this.drag) drop(cx); })
+      // A release outside the window sends no event, so the next move with no button held ends the drag without moving.
+      .on_window_mouse_move((e, cx) => { if (this.drag && e.pressed_button !== "left") { this.drag = null; cx.notify(); } })
       .child(v_flex().id("space-list").flex_none().h(Math.min(380, list.length * 31)).overflow_y_scrollbar().children(list))
       .child(div().flex_none().mx(4).my(5).h(1).bg(t.border))
       .children(this.newSpaceRows(t));
