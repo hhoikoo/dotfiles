@@ -323,12 +323,12 @@ export default class TopBar extends View {
     const all = spaces();
     // The space menu opens over the dropdown, which stays open behind it so the menu reads as part of it.
     const menuAt = (e, id) => { const at = { x: e.bounds.x + e.bounds.width - 240 * settings().zoom, y: e.bounds.y + e.bounds.height + 4 * settings().zoom }; openOverlay({ mod: "topbar", kind: "popup", width: 240, height: 260, at, props: { popup: "space", id, at } }); };
-    // Drag to reorder: a press on a row's grip starts a drag, moving over a row of the same machine sets the slot (before or after that row, by which half the pointer is in) and draws a line there, and the release anywhere runs space.move. space.move counts from 1 over all spaces and keeps each machine's block, so only rows of the dragged space's machine take the slot.
+    // Drag to reorder: the grip's hit area is 22 px wide and the full row tall, pulled into the row's padding by negative margins so the dots stay where they were. A press on a row's grip starts a drag, moving over a row of the same machine sets the slot (before or after that row, by which half the pointer is in) and draws a line there, and the release anywhere runs space.move. space.move counts from 1 over all spaces and keeps each machine's block, so only rows of the dragged space's machine take the slot.
     const drag = this.drag ?? null;
-    const grip = (s) => v_flex().id(`grip-${s.id}`).w(10).h(22).mr(2).flex_none().gap(1.8).items_center().justify_center().cursor_grab()
+    const grip = (s) => v_flex().id(`grip-${s.id}`).w(22).h(31).ml(-6).mr(-4).flex_none().gap(1.6).items_center().justify_center().cursor_grab()
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.drag = { id: s.id, machine: s.machine, to: null }; cx.notify(); })
       .on_click((_e, cx) => cx.stop_propagation())
-      .children([0, 1, 2].map(() => h_flex().gap(2).flex_none().children([0, 1].map(() => div().size(2.7).flex_none().rounded(2).bg(drag?.id === s.id ? t.foreground : t.dim)))));
+      .children([0, 1, 2].map(() => h_flex().gap(2).flex_none().children([0, 1].map(() => div().size(2.4).flex_none().rounded(2).bg(drag?.id === s.id ? t.foreground : t.dim)))));
     const list = all.map((s, i) => {
       const folder = folderText(s);
       const dots = h_flex().id(`dots-${s.id}`).w(22).h(22).flex_none().gap(2).items_center().justify_center().rounded(5).hover((x) => x.bg(t.raised))
