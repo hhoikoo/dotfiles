@@ -31,3 +31,8 @@ if [[ -n ${HC_TERMINAL_ID:-} && $OSTYPE == linux* && -S $HOME/.ssh/agent.sock ]]
   SSH_AUTH_SOCK=$HOME/.ssh/agent.sock ssh-add -l >/dev/null 2>&1
   (( $? != 2 )) && export SSH_AUTH_SOCK=$HOME/.ssh/agent.sock
 fi
+
+# macOS: apps that launchd starts (Herdr, then the Claude Code and Codex sessions inside it) get the empty Apple agent socket, because launchd's own SSH_AUTH_SOCK wins over `launchctl setenv`. Their commands run in non-login zsh, which skips .zprofile, so point every zsh at the Homebrew agent here.
+if [[ $OSTYPE == darwin* && -S $HOME/.ssh/brew-agent.sock ]]; then
+  export SSH_AUTH_SOCK=$HOME/.ssh/brew-agent.sock
+fi
