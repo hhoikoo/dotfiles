@@ -108,6 +108,9 @@ echo "== planted secret"
 note "$W1" learning "leak-h" "Has a key"
 printf 'aws AKIAABCDEFGHIJKLMNOP\n' >>"$W1/learning/leak-h.md"
 note "$W1" learning "fine-h" "Clean note"
+printf 'see task-checks-are-killed-after-20-seconds\n' >>"$W1/learning/fine-h.md" # "sk-" inside a word is not a key
+note "$W1" learning "leak2-h" "Has an API key"
+printf 'key sk-abcdefghijklmnopqrstuvwx\n' >>"$W1/learning/leak2-h.md"
 run "$W1" end; rc=$?
 check "end exits 0" test "$rc" = 0
 waitlock "$W1"
@@ -115,9 +118,10 @@ check "the secret note was not committed" bash -c "! git -C '$W1' ls-files | gre
 check "the clean note was committed but nothing was pushed" bash -c "git -C '$W1' ls-files | grep -q fine-h && ! git -C '$T/remote.git' ls-tree -r --name-only main | grep -q fine-h"
 check "the secret never reached the remote" bash -c "! git -C '$T/remote.git' ls-tree -r --name-only main | grep -q leak-h"
 check "the error file names the secret" grep -q 'possible secret' "$W1/.sync-error"
+check "an sk- key that starts a word is caught" bash -c "! git -C '$W1' ls-files | grep -q leak2-h && grep -q leak2-h '$W1/.sync-error'"
 run "$W1" sync >/dev/null 2>&1; rc=$?
 check "foreground sync returns 3" test "$rc" = 3
-rm -f "$W1/learning/leak-h.md" "$W1/.sync-error"
+rm -f "$W1/learning/leak-h.md" "$W1/learning/leak2-h.md" "$W1/.sync-error"
 run "$W1" sync >/dev/null 2>&1; check "after the secret is removed a sync pushes the clean note" bash -c "git -C '$T/remote.git' ls-tree -r --name-only main | grep -q fine-h"
 
 echo "== secret already in a local commit"
