@@ -32,4 +32,7 @@ just
 git-lfs
 git-filter-repo
 wget
+# cairo headers for pycairo (uvx --from manim manim)
+libcairo2-dev
+pkg-config
 tree
