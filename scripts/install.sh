@@ -211,6 +211,17 @@ else
     have agy || echo "hint: install agy: brew install --cask antigravity-cli"
   fi
 
+  # opencode 2.x: the official installer on macOS, where it runs local models; --no-modify-path keeps the stowed shell profiles untouched (.zprofile puts ~/.opencode/bin on PATH)
+  if [[ $OS == Darwin ]]; then
+    if [[ -x $HOME/.opencode/bin/opencode ]]; then
+      log skip "opencode"
+    elif curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path; then
+      log "done" "opencode"
+    else
+      warn "opencode install failed"
+    fi
+  fi
+
   # Herdr: the app where there is a desktop (its installer adds herdr-core), core alone
   # on headless Linux. Both installers update when re-run, so run them only when missing;
   # the app updates itself and core, make update covers a core-only machine.
@@ -246,6 +257,8 @@ fi
 step "5. Directories"
 # Pre-creating these keeps stow from replacing them with a single symlink
 mkdir -p "$HOME/.config" "$HOME/.config/tmux" "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.claude/rules" "$HOME/.claude/agents" "$HOME/.codex" "$HOME/.gemini"
+# opencode writes package.json, bun.lock, node_modules and service.json next to its stowed files
+mkdir -p "$HOME/.config/opencode/agents"
 # Herdr core writes its own state next to its templates, so the templates folder must not be a link into the repo
 mkdir -p "$HOME/.config/herdr-core/templates"
 # The Herdr app rewrites files in its folder (AGENTS.md, the .d.ts files, layout state, a mod's jsconfig.json), so each folder that holds stowed files is created first and stow links the files one by one
@@ -477,6 +490,22 @@ if have codex; then
 fi
 if have agy; then
   "$REPO/scripts/link-agent-skills.sh" "$HOME/.gemini/config/skills" || warn "linking skills for agy failed"
+fi
+# opencode: user skills, the rules as instructions and the agent-marketplace plugin (opencode/server.ts at the repo root),
+# and a background service that skips ~/.claude/skills, so opencode reads only its own copies; the service is never restarted here
+opencode_bin="$(command -v opencode 2>/dev/null || echo "$HOME/.opencode/bin/opencode")"
+if [[ -x $opencode_bin ]]; then
+  "$REPO/scripts/link-agent-skills.sh" "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills" || warn "linking skills for opencode failed"
+  if have python3; then
+    python3 "$REPO/scripts/opencode-config.py" || warn "opencode config merge failed"
+  fi
+  if [[ $("$opencode_bin" service get 2>/dev/null </dev/null | jq -r '.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS // empty') == 1 ]]; then
+    log skip "opencode service skips ~/.claude/skills"
+  elif "$opencode_bin" service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1 </dev/null; then
+    log "done" "opencode service skips ~/.claude/skills after a restart, which ends running sessions: opencode service restart"
+  else
+    warn "opencode service set env OPENCODE_DISABLE_CLAUDE_CODE_SKILLS 1 failed"
+  fi
 fi
 
 # ------------------------------------------------------ 7b. Knowledge base

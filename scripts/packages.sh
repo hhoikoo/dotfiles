@@ -4,7 +4,7 @@
 # Usage: scripts/packages.sh
 set -euo pipefail
 
-printf '%s\n' zsh tmux git mise ohmyposh nvim fd ripgrep lazygit bin claude codex gemini
+printf '%s\n' zsh tmux git mise ohmyposh nvim fd ripgrep lazygit bin claude codex gemini opencode
 [[ $(uname -s) == Darwin ]] && printf '%s\n' ghostty
 case $("$(dirname "${BASH_SOURCE[0]}")/herdr-mode.sh") in
   app) printf '%s\n' herdr-core herdr-app ;;

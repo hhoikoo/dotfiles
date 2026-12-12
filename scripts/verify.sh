@@ -282,7 +282,7 @@ if command -v agy >/dev/null 2>&1; then
     fi
   done
 fi
-for tool_dir in "codex:${CODEX_HOME:-$HOME/.codex}/skills" "agy:$HOME/.gemini/config/skills"; do
+for tool_dir in "codex:${CODEX_HOME:-$HOME/.codex}/skills" "agy:$HOME/.gemini/config/skills" "opencode:${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills"; do
   tool="${tool_dir%%:*}"; dir="${tool_dir#*:}"
   command -v "$tool" >/dev/null 2>&1 || continue
   skills_bad=""; skills_n=0
@@ -293,6 +293,29 @@ for tool_dir in "codex:${CODEX_HOME:-$HOME/.codex}/skills" "agy:$HOME/.gemini/co
   done
   if [[ -z $skills_bad ]]; then pass "$tool: $skills_n user skills linked in $dir"; else bad "$tool: user skills not linked in $dir:$skills_bad; run make link"; fi
 done
+# opencode 2.x reads its own copies: instructions, rules, cold-reader, the marketplace plugin, and a service that skips ~/.claude/skills
+if command -v opencode >/dev/null 2>&1; then
+  oc_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+  oc_version="$(opencode --version 2>/dev/null </dev/null | sed -n 's/^opencode v\{0,1\}\([0-9]*\)\..*/\1/p')"
+  if [[ ${oc_version:-0} -ge 2 ]]; then pass "opencode: version 2 or later"; else bad "opencode: version 2 or later needed (curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path)"; fi
+  if [[ $(readlink -f "$oc_dir/AGENTS.md") == "$(readlink -f "$REPO/claude/.claude/CLAUDE.md")" \
+    && $(readlink -f "$oc_dir/rules") == "$(readlink -f "$REPO/claude/.claude/rules")" \
+    && $(readlink -f "$oc_dir/agents/cold-reader.md") == "$(readlink -f "$REPO/opencode/.config/opencode/agents/cold-reader.md")" ]]; then
+    pass "opencode: AGENTS.md, rules and cold-reader linked"
+  else
+    bad "opencode: AGENTS.md, rules or agents/cold-reader.md not linked into $oc_dir; run make link"
+  fi
+  if python3 "$REPO/scripts/opencode-config.py" --check 2>/dev/null; then
+    pass "opencode config: rules as instructions and the agent-marketplace plugin"
+  else
+    bad "opencode config: instructions or plugins entry missing from $oc_dir/opencode.jsonc; run make link"
+  fi
+  if [[ $(opencode service get 2>/dev/null </dev/null | jq -r '.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS // empty') == 1 ]]; then
+    pass "opencode service: skips ~/.claude/skills"
+  else
+    bad "opencode service: OPENCODE_DISABLE_CLAUDE_CODE_SKILLS is not 1; run make link"
+  fi
+fi
 if [[ $(jq -r '[.env.DISABLE_ERROR_REPORTING, .env.DISABLE_FEEDBACK_COMMAND, .env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY] | join(",")' "$HOME/.claude/settings.json" 2>/dev/null) == 1,1,1 ]] \
   && [[ -z $(jq -r '.env.DISABLE_TELEMETRY // empty' "$HOME/.claude/settings.json" 2>/dev/null) ]]; then
   pass "claude settings: error reporting and feedback off, DISABLE_TELEMETRY unset"
