@@ -19,18 +19,6 @@ fi
 lid_mode=0
 display_mode=0
 
-cleanup() {
-  trap - EXIT HUP INT TERM
-  if [ "$lid_mode" -eq 1 ]; then
-    # -n avoids a cleanup-time password prompt. sudo -v below keeps the
-    # credential warm for a normal exit; the root watchdog covers crashes.
-    sudo -n pmset -a disablesleep 0 || {
-      echo "keep-awake: WARNING: could not re-enable sleep; run:" >&2
-      echo "  sudo pmset -a disablesleep 0" >&2
-    }
-  fi
-}
-
 while [ $# -gt 0 ]; do
   case "$1" in
     --lid) lid_mode=1 ;;
@@ -41,8 +29,18 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$lid_mode" -eq 1 ]; then
-  sudo -n pmset -a disablesleep 1 || sudo pmset -a disablesleep 1
-  trap cleanup EXIT HUP INT TERM
+  # disablesleep is a global setting that outlives this script. One sudo call
+  # sets it and leaves a root watchdog behind, which restores it within a second
+  # of this script ending for any reason, even after the sudo login expires.
+  # shellcheck disable=SC2016 # $1 belongs to the inner shell
+  sudo /bin/sh -c '
+    trap "" HUP INT TERM
+    /usr/bin/pmset -a disablesleep 1 || exit 1
+    {
+      while kill -0 "$1" 2>/dev/null; do sleep 1; done
+      /usr/bin/pmset -a disablesleep 0
+    } </dev/null >/dev/null 2>&1 &
+  ' keep-awake-watchdog "$$"
 fi
 
 duration="${1:-}"
@@ -57,7 +55,8 @@ else
   mode="idle sleep"
 fi
 
-caffeinate_flags=(-i)
+# -w ends caffeinate with this script, even after SIGKILL.
+caffeinate_flags=(-i -w "$$")
 if [ "$display_mode" -eq 1 ]; then
   caffeinate_flags+=(-d)
   mode="$mode and display sleep"
@@ -72,18 +71,4 @@ if [ -n "$duration" ]; then
 else
   caffeinate "${caffeinate_flags[@]}" &
 fi
-worker_pid=$!
-
-if [ "$lid_mode" -eq 1 ]; then
-  # EXIT traps cannot handle SIGKILL. This watchdog stops the orphaned worker
-  # and restores the global setting if this script disappears unexpectedly.
-  /bin/sh -c '
-    parent_pid=$1
-    worker_pid=$2
-    while kill -0 "$parent_pid" 2>/dev/null; do sleep 1; done
-    kill "$worker_pid" 2>/dev/null || true
-    sudo -n pmset -a disablesleep 0 || true
-  ' keep-awake-watchdog "$$" "$worker_pid" &
-fi
-
-wait "$worker_pid"
+wait "$!"
