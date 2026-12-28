@@ -2,8 +2,8 @@
 # Commit, pull, push and index the kb notes. Portable bash 3.2; no flock, no GNU-only flags.
 # Usage: kb-sync [start|end]
 #   (none)  sync in the foreground and return a real exit code (0 ok, 1 failed, 2 conflict, 3 secret found)
-#   start   print the last error and the cleanup check, then sync in a detached background process;
-#           always exit 0 (SessionStart hook)
+#   start   print the last error, then sync in a detached background process, which starts
+#           kb-dream-run when a cleanup is due; always exit 0 (SessionStart hook)
 #   end     with nothing new to commit or push, exit at once; otherwise commit locally, hand the fetch,
 #           rebase, push and index to a detached background process and exit 0 (SessionEnd hook)
 # Environment:
@@ -106,14 +106,11 @@ RC="${KB_SYNC_RC:-0}" # a background run starts from the foreground run's result
 if [ "$MODE" = _start ] || [ "$MODE" = _net ]; then
   HAVE_LOCK=1 # the foreground run handed its lock over
 else
-  # start prints the last error and the cleanup check first, then leaves the sync to a background run
+  # start prints the last error first, then leaves the sync to a background run
   if [ "$MODE" = start ]; then
     if [ -f "$ERRFILE" ]; then
       say "the last sync failed:"
       cat "$ERRFILE"
-    fi
-    if [ -x "$BIN_DIR/kb-dream-check" ]; then
-      "$BIN_DIR/kb-dream-check" "$KB" || true
     fi
   fi
   if ! take_lock; then
@@ -346,4 +343,10 @@ case "$MODE" in
 esac
 
 [ "$MODE" = sync ] && exit "$RC"
+# Already detached here, so the cleanup can take minutes; it needs the lock, so free it first
+if [ "$MODE" = _start ] && [ "$RC" = 0 ] && [ -x "$BIN_DIR/kb-dream-run" ]; then
+  cleanup
+  HAVE_LOCK=0
+  exec "$BIN_DIR/kb-dream-run"
+fi
 exit 0

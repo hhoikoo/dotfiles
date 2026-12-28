@@ -365,7 +365,7 @@ else
     [[ $kb_remote == *kb-work || $kb_remote == *kb-work.git ]] || leaks+=" remote-config-not-kb-work"
     [[ -d $kb/.git ]] && [[ $(git -C "$kb" remote | grep -vc '^origin$') -eq 0 ]] || leaks+=" extra-git-remote"
     [[ -d $kb/.git ]] && git -C "$kb" remote -v | grep -q 'kb-personal' && leaks+=" personal-remote"
-    [[ -d $kb/.git ]] && git -C "$kb" for-each-ref --format='%(refname)' | grep -qv -e '^refs/heads/main$' -e '^refs/remotes/origin/' -e '^refs/prefetch/remotes/origin/' && leaks+=" foreign-refs"
+    [[ -d $kb/.git ]] && git -C "$kb" for-each-ref --format='%(refname)' | grep -qv -e '^refs/heads/main$' -e '^refs/heads/dream/auto-' -e '^refs/remotes/origin/' -e '^refs/prefetch/remotes/origin/' && leaks+=" foreign-refs"
     for p in "$HOME/.kb-personal" "$HOME/kb-personal" "$HOME/.kb.personal"; do [[ -e $p ]] && leaks+=" $p"; done
     if [[ -z $leaks ]]; then
       pass "kb isolation: no personal remote, folder or refs on this work host"
@@ -378,6 +378,13 @@ else
       pass "$(tail -n 1 <<<"$lint_out")"
     else
       warn "kb-lint found errors in $kb (run kb-lint)"
+    fi
+    if [[ $(hget KB_DREAM) == off ]]; then
+      pass "kb: automatic cleanup is off (KB_DREAM in host.env)"
+    elif [[ -n $("$REPO/bin/.local/bin/kb-dream-check" "$kb") ]] && (( $(date +%s) - $(sed -n 1p "$kb/.git/kb-dream" 2>/dev/null || echo 0) > 21 * 86400 )); then
+      warn "kb: no automatic cleanup has succeeded for 21 days: $(tail -n 1 "$kb/.git/kb-dream.log" 2>/dev/null || echo "no log")"
+    else
+      pass "kb: automatic cleanup is up to date"
     fi
   fi
 fi

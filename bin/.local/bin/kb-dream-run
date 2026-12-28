@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Clean up the kb with no person involved: a headless Claude edits notes in a worktree, this script
+# checks the result, merges it through a pull request and records it. Portable bash 3.2.
+# Usage: kb-dream-run [--force]   --force runs even when kb-dream-check says nothing is due
+# kb-sync start launches it in the background. It prints nothing; read the log instead.
+# Claude gets only file tools. This script does all git and gh work and puts back what the run may
+# not touch: deleted notes, new files, incidents, and every file that is not a note.
+# Environment: KB_DIR, KB_HOST_ENV as in kb-sync; KB_DREAM_MODEL (default: Claude's default model).
+# KB_DREAM=off in host.env turns it off.
+# Files: $KB/.git/kb-dream.log (log), $KB/.git/kb-dream-attempt (last start; at most one a day)
+set -u
+
+KB="${KB_DIR:-$HOME/.kb}"
+HOST_ENV="${KB_HOST_ENV:-$HOME/.config/dotfiles/host.env}"
+SKILL="${KB_DREAM_SKILL:-$HOME/.claude/skills/kb-dream/SKILL.md}"
+BIN_DIR="$(cd "$(dirname "$0")" && pwd)"
+NOTE_RE='^(projects/[^/]+/)?(rule|learning|reference)/[^/]+\.md$' # what a run may edit
+MAX_FILES=20
+MAX_LINES=300
+TIME_LIMIT=2400
+FORCE=0
+case "${1:-}" in
+  "") ;;
+  --force) FORCE=1 ;;
+  -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "usage: kb-dream-run [--force]" >&2; exit 2 ;;
+esac
+
+[ -d "$KB/.git" ] || exit 0
+[ "$(sed -n 's/^KB_DREAM=//p' "$HOST_ENV" 2>/dev/null | tail -n 1)" = off ] && [ "$FORCE" = 0 ] && exit 0
+if [ "$FORCE" = 0 ]; then
+  [ -n "$("$BIN_DIR/kb-dream-check" "$KB")" ] || exit 0
+  last="$(cat "$KB/.git/kb-dream-attempt" 2>/dev/null || echo 0)"
+  [ $(($(date +%s) - last)) -ge 86400 ] || exit 0
+fi
+
+LOG="$KB/.git/kb-dream.log"
+LOCK="$KB/.git/kb-dream.lock"
+WT="$KB-worktrees/auto"
+BRANCH="dream/auto-$(date +%F-%H%M%S)"
+TMP=""
+PUSHED=0
+MERGED=0
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+kgit() { git -C "$KB" "$@"; }
+wgit() { git -C "$WT" "$@"; }
+
+if ! mkdir "$LOCK" 2>/dev/null; then
+  pid="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && exit 0
+  rm -rf "${LOCK:?}"
+  mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+echo $$ >"$LOCK/pid"
+
+drop_worktree() { # this script owns the auto worktree and every local dream/auto-* branch
+  local b
+  [ -d "$WT" ] && kgit worktree remove --force "$WT" >/dev/null 2>&1
+  kgit worktree prune >/dev/null 2>&1
+  kgit for-each-ref --format='%(refname:short)' 'refs/heads/dream/auto-*' | while IFS= read -r b; do
+    kgit branch -q -D "$b" >/dev/null 2>&1
+  done
+}
+# shellcheck disable=SC2329 # runs from the EXIT trap
+finish() {
+  if [ "$PUSHED" = 1 ]; then
+    [ "$MERGED" = 1 ] || (cd "$WT" && gh pr close "$BRANCH") >/dev/null 2>&1
+    kgit push -q origin --delete "$BRANCH" >/dev/null 2>&1
+  fi
+  drop_worktree
+  [ -n "$TMP" ] && rm -rf "${TMP:?}"
+  rm -rf "${LOCK:?}"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM HUP
+die() { log "failed: $*; nothing merged"; exit 1; }
+
+date +%s >"$KB/.git/kb-dream-attempt"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/kb-dream.XXXXXX")" || exit 1
+command -v claude >/dev/null 2>&1 || die "claude is not on PATH"
+command -v gh >/dev/null 2>&1 || die "gh is not on PATH"
+[ -f "$SKILL" ] || die "no skill file at $SKILL"
+KB_DIR="$KB" "$BIN_DIR/kb-sync" >/dev/null 2>&1 || die "kb-sync failed before the run"
+kgit fetch -q origin >/dev/null 2>&1 || die "the remote is unreachable"
+
+drop_worktree
+mkdir -p "$KB-worktrees"
+kgit worktree add -q -b "$BRANCH" "$WT" refs/remotes/origin/main >/dev/null 2>&1 || die "could not make the worktree"
+base="$(wgit rev-parse HEAD)"
+lint_errors() { "$BIN_DIR/kb-lint" "$WT" 2>/dev/null | grep -v -e '^error: INDEX\.md:' -e '^error: MEMORY\.md:' | grep -c '^error:'; }
+errors_before="$(lint_errors)"
+
+# ---- the prompt: the skill, the lint result, the notes that changed and every note's path
+since="$(sed -n 2p "$KB/.git/kb-dream" 2>/dev/null || true)"
+{
+  echo "Do the unattended kb cleanup that the section \"Unattended run\" of this skill describes. Today is $(date +%F)."
+  echo "The current folder is the kb worktree. Change files only in it."
+  echo; echo "<skill>"; cat "$SKILL"; echo "</skill>"
+  echo; echo "<kb-lint>"; "$BIN_DIR/kb-lint" "$WT" 2>&1 | grep -v -e ' INDEX\.md:' -e ' MEMORY\.md:'; echo "</kb-lint>"
+  echo; echo "<changed-since-last-cleanup>"
+  if [ -n "$since" ] && kgit cat-file -e "$since" 2>/dev/null; then
+    wgit diff --name-only --diff-filter=d "$since" HEAD | grep -E "$NOTE_RE"
+  else
+    echo "unknown: this is the first cleanup, so sample the newest notes"
+  fi
+  echo "</changed-since-last-cleanup>"
+  echo; echo "<all-notes>"; wgit ls-files | grep -E "$NOTE_RE"; echo "</all-notes>"
+} >"$TMP/prompt"
+
+# ---- Claude: file tools only, no hooks, plugins, MCP servers or CLAUDE.md, and an environment
+# without the variables of the session or Herdr terminal that started this script
+set -- claude -p --safe-mode --no-session-persistence --permission-mode acceptEdits --tools "Read,Edit,Grep,Glob"
+[ -n "${KB_DREAM_MODEL:-}" ] && set -- "$@" --model "$KB_DREAM_MODEL"
+command -v caffeinate >/dev/null 2>&1 && set -- caffeinate -i "$@"
+log "started on $(printf '%s' "$base" | cut -c1-7)"
+(cd "$WT" && env -i HOME="$HOME" PATH="$PATH" USER="${USER:-$(id -un)}" LANG="${LANG:-en_US.UTF-8}" TMPDIR="$TMP" TERM=dumb \
+  perl -e 'alarm shift; exec @ARGV or exit 127' "$TIME_LIMIT" "$@" <"$TMP/prompt" >"$TMP/report" 2>"$TMP/err")
+rc=$?
+[ "$rc" = 0 ] || die "claude exited $rc: $(cat "$TMP/err" "$TMP/report" | tail -n 3 | tr '\n' ' ' | cut -c1-300)"
+
+# ---- put back what a run may not touch, then check the rest
+[ "$(wgit rev-parse HEAD)" = "$base" ] || die "the run moved the branch"
+wgit clean -fdq
+wgit diff --name-status --no-renames HEAD | while IFS="$(printf '\t')" read -r st f; do
+  if [ "$st" != M ] || ! printf '%s\n' "$f" | grep -Eq "$NOTE_RE"; then
+    wgit checkout -q HEAD -- "$f" && log "put back $f"
+  fi
+done
+if wgit diff --quiet HEAD; then
+  "$BIN_DIR/kb-dream-check" --mark "$KB" "$base"
+  log "done: nothing to change"
+  exit 0
+fi
+files="$(wgit diff --name-only HEAD | wc -l | tr -d ' ')"
+lines="$(wgit diff --numstat HEAD | awk '{ n += $1 + $2 } END { print n + 0 }')"
+[ "$files" -le "$MAX_FILES" ] || die "$files files changed (limit $MAX_FILES)"
+[ "$lines" -le "$MAX_LINES" ] || die "$lines lines changed (limit $MAX_LINES)"
+errors_after="$(lint_errors)"
+[ "$errors_after" -le "$errors_before" ] || die "kb-lint errors rose from $errors_before to $errors_after"
+
+# ---- commit, merge through a pull request, record
+title="kb cleanup $(date +%F) (automatic)"
+{ printf '%s\n\n' "$title"; cat "$TMP/report"; } >"$TMP/message"
+wgit commit -q -a -F "$TMP/message" >/dev/null 2>&1 || die "commit failed"
+PUSHED=1
+wgit push -q origin "$BRANCH" >/dev/null 2>&1 || die "push failed"
+url="$(cd "$WT" && gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$TMP/report" 2>"$TMP/err")" \
+  || die "gh pr create: $(tail -n 1 "$TMP/err")"
+tries=0
+until (cd "$WT" && gh pr merge "$url" --merge) >/dev/null 2>"$TMP/err"; do # GitHub needs a moment to see that it can merge
+  tries=$((tries + 1))
+  [ "$tries" -lt 4 ] || die "gh pr merge $url: $(tail -n 1 "$TMP/err")"
+  sleep "${KB_DREAM_RETRY:-5}"
+done
+MERGED=1
+"$BIN_DIR/kb-dream-check" --mark "$KB" "$base"
+log "done: $files files, $lines lines, $url"
+KB_DIR="$KB" "$BIN_DIR/kb-sync" >/dev/null 2>&1 || log "kb-sync failed after the merge; the next sync catches up"
+exit 0

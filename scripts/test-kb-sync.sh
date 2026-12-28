@@ -11,7 +11,7 @@ git config --file "$T/gitconfig" user.name test
 git config --file "$T/gitconfig" user.email test@example.invalid
 git config --file "$T/gitconfig" commit.gpgsign false
 git config --file "$T/gitconfig" init.defaultBranch main
-: >"$T/host.env"
+echo KB_DREAM=off >"$T/host.env" # never start a real cleanup from here
 fail=0
 ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; fail=1; }
@@ -134,12 +134,12 @@ check "the remote does not have it" bash -c "! git -C '$T/remote.git' ls-tree -r
 git -C "$W1" reset -q --hard origin/main; rm -f "$W1/.sync-error"
 
 echo "== exclusion and branch check"
-printf 'KB_EXCLUDE=secretproj,other\n' >"$KB_HOST_ENV"
+printf 'KB_DREAM=off\nKB_EXCLUDE=secretproj,other\n' >"$KB_HOST_ENV"
 note "$W1/projects/secretproj" rule "x-h" "Excluded"
 run "$W1" end 2>"$T/err.out"; waitlock "$W1"
 check "an excluded project's note is refused" grep -q 'KB_EXCLUDE' "$T/err.out"
 check "the excluded note stays untracked" bash -c "! git -C '$W1' ls-files | grep -q secretproj"
-rm -rf "$W1/projects/secretproj"; : >"$KB_HOST_ENV"
+rm -rf "$W1/projects/secretproj"; echo KB_DREAM=off >"$KB_HOST_ENV"
 git -C "$W1" checkout -q -b side
 run "$W1" end 2>"$T/err.out"
 check "a kb on another branch is not synced" grep -q 'branch side' "$W1/.sync-error"
